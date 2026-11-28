@@ -78,7 +78,7 @@
     "trial_one": "Free trial · {{count}} day left. Contact us to activate your subscription.",
     "trial_other": "Free trial · {{count}} days left. Contact us to activate your subscription."
   },
-  "quick": {"new":"New","open":"Quick actions","job":"New job card","jobHint":"Log a complaint and send a technician","expense":"Add expense","expenseHint":"Fuel, rent, purchases and more","bill":"Walk-in bill","billHint":"Bill a customer at the counter","techReport":"Technician job report","techReportHint":"Each technician’s visits with locations on the map"},
+  "quick": {"new":"New","open":"Quick actions","job":"New job card","jobHint":"Log a complaint and send a technician","expense":"Add expense","expenseHint":"Fuel, rent, purchases and more","bill":"Walk-in bill","billHint":"Bill a customer at the counter","techReport":"Technician job report","techReportHint":"Each technician’s visits with locations on the map","enquiry":"New enquiry","enquiryHint":"Someone asking about a repair or a purchase"},
   "punch": { "in": "Punch in", "out": "Punch out" },
   "notifications": {
     "title": "Notifications",
@@ -94,6 +94,7 @@
     "ledger23": { "title": "Ledger and trial balance", "text": "A professional ledger: Cash, Bank, each customer, Sales, GST payable and every income and expense head, with Dr / Cr balances and a trial balance. Cash & bank and the day book are inside it now." },
     "enquiries23": { "title": "Enquiries", "text": "Log service and sales enquiries, set call-back dates, keep a follow-up trail, then book a job or make a quotation from the enquiry." },
     "gst23": { "title": "Make a bill GST, your way", "text": "Turn a non-GST bill into a GST bill with GST included in the prices or added on top, and see the new total before you change it." },
+    "quick23": { "title": "“+ New” and the technician report", "text": "Start a job, an enquiry, an expense or a counter bill from the + New button at the top of any page, and see each technician’s visits on the map in Reports. Job search also finds CRM numbers typed in part." },
     "languages": { "title": "English, हिन्दी and മലയാളം", "text": "Use Servon in English, Hindi or Malayalam. Change it any time from the language menu at the top." },
     "accounts": { "title": "Accounts", "text": "A new Accounts menu: overview, receivables with aging, receipts, cash & bank books with deposits, day book and a profit & loss statement." },
     "upi": { "title": "UPI QR payments", "text": "Add your UPI IDs in Settings → Master data. Invoices, walk-in bills and PDFs then show a “scan to pay” QR for the amount due." },

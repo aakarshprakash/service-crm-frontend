@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, MapPinned, Plus, Receipt, Store, Wrench } from 'lucide-react';
+import { ChevronDown, Inbox, MapPinned, Plus, Receipt, Store, Wrench } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { cn } from '@/lib/utils';
 
@@ -40,6 +40,7 @@ export function QuickActions() {
   const go = (to: string) => () => navigate(to);
   const actions: Action[] = [
     can('jobs.manage') && { key: 'job', label: t('quick.job'), hint: t('quick.jobHint'), icon: <Wrench className="h-4 w-4" />, run: go('/jobs/new') },
+    can('enquiries.manage') && { key: 'enquiry', label: t('quick.enquiry'), hint: t('quick.enquiryHint'), icon: <Inbox className="h-4 w-4" />, run: go('/enquiries?new=1') },
     can('expenses.manage') && { key: 'expense', label: t('quick.expense'), hint: t('quick.expenseHint'), icon: <Receipt className="h-4 w-4" />, run: () => setExpense(true) },
     can('billing.walkin') && { key: 'bill', label: t('quick.bill'), hint: t('quick.billHint'), icon: <Store className="h-4 w-4" />, run: go('/invoices/walk-in/new') },
     can('reports.view') && { key: 'report', label: t('quick.techReport'), hint: t('quick.techReportHint'), icon: <MapPinned className="h-4 w-4" />, run: go('/reports?report=technician-jobs') },
