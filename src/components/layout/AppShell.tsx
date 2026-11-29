@@ -17,6 +17,7 @@ import { PageGuide } from '@/components/tutorial';
 import { Logo, LogoMark, PoweredBy } from '@/components/brand';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { QuickActions } from './QuickActions';
+import { PageErrorBoundary } from '@/components/PageErrorBoundary';
 import { APP_VERSION, WhatsNew, useWhatsNew } from '@/components/whatsNew';
 
 interface NavChild {
@@ -444,7 +445,9 @@ export function AppShell() {
               </div>
             }
           >
-            <Outlet />
+            <PageErrorBoundary resetKey={location.pathname}>
+              <Outlet />
+            </PageErrorBoundary>
           </Suspense>
         </main>
       </div>

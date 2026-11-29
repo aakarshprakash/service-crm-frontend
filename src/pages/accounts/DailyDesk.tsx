@@ -219,6 +219,12 @@ export function TakeCashDialog({ close, later, onClose }: { close: CashClose; la
           <dd className="text-right tabular-nums">{money(close.opening_balance)}</dd>
           <dt className="text-slate-500">Cash and cheques collected</dt>
           <dd className="text-right tabular-nums">{money(close.total_cash_collected + close.total_cheque_collected)}</dd>
+          {!!close.total_expenses && (
+            <>
+              <dt className="text-slate-500">Spent from it (expense claims)</dt>
+              <dd className="text-right tabular-nums text-red-700">− {money(close.total_expenses)}</dd>
+            </>
+          )}
           <dt className="font-medium text-slate-900">Should hand over</dt>
           <dd className="text-right font-semibold tabular-nums text-slate-900">{money(close.expected_in_hand)}</dd>
           <dt className="text-slate-500">Technician says</dt>
