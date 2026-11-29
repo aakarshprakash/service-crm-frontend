@@ -43,6 +43,7 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
   // The product was logged with just its brand; model, serial and warranty are completed here.
   const [product, setProduct] = useState<ProductDraft>(unitDraft(unit));
   const [form, setForm] = useState({
+    crm_call_id: job.crm_call_id,
     complaint_type_id: s(job.complaint_type_id),
     complaint_summary_id: s(job.complaint_summary_id),
     complaint_details: job.complaint_details_html ?? job.complaint_details ?? '',
@@ -109,6 +110,8 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
                 service_location_id: id(form.service_location_id),
                 branch_id: id(form.branch_id),
                 complaint_details: form.complaint_details || null,
+                // Sent only when changed, so saving other details never trips over the number.
+                crm_call_id: form.crm_call_id.trim() === job.crm_call_id ? undefined : form.crm_call_id.trim(),
                 product_category: form.product_category.trim() || null,
                 customer_satisfaction_code: form.customer_satisfaction_code.trim() || null,
               })
@@ -119,6 +122,9 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
         </>
       }
     >
+      <Field label="External CRM call ID" required error={f('crm_call_id')} hint="The job’s number, e.g. the brand’s complaint number. It must not be used by another job." className="mb-5 sm:max-w-sm">
+        <Input value={form.crm_call_id} onChange={(e) => set('crm_call_id', e.target.value)} maxLength={50} autoComplete="off" />
+      </Field>
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Product details</p>
       <ProductFields
         value={product}
