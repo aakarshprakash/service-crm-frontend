@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useIsFetching, useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Bell, Boxes, Building2, CalendarCheck, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardList, CreditCard, FileBarChart, FileSignature, Gauge, Hammer, Home, Landmark,
+  Bell, Boxes, Building2, CalendarCheck, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardList, CreditCard, FileBarChart, FileSignature, Gauge, Hammer, Home, Inbox, Landmark,
   LayoutDashboard, LogIn, LogOut, MapPin, Menu, Package, Receipt, Settings, ShieldCheck, Sparkles, UserCircle, Users, UsersRound, Wallet, WifiOff, Wrench, X,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
@@ -16,6 +16,8 @@ import { Avatar, Button, SearchInput, Spinner, toast } from '@/components/ui';
 import { PageGuide } from '@/components/tutorial';
 import { Logo, LogoMark, PoweredBy } from '@/components/brand';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { QuickActions } from './QuickActions';
+import { PageErrorBoundary } from '@/components/PageErrorBoundary';
 import { APP_VERSION, WhatsNew, useWhatsNew } from '@/components/whatsNew';
 
 interface NavChild {
@@ -25,6 +27,43 @@ interface NavChild {
   end?: boolean;
   /** A small heading shown above the first item of each group inside the sub-menu. */
   group?: string;
+  /** Other pages that belong to this item (its tabs), so it stays highlighted on them. */
+  also?: string[];
+  /** Short code shown on the item; typed in the top search bar, it opens the page (e.g. "A2"). */
+  code?: string;
+  /** The colour of the item's group: its heading dot and its code badge. */
+  tone?: Tone;
+}
+
+type Tone = 'home' | 'daily' | 'in' | 'out' | 'reports' | 'people';
+/** One colour per kind of work: the group heading's dot, and the code badge (normal / on the open page). Full class names, so Tailwind keeps them. */
+const TONE: Record<Tone, { dot: string; badge: string; on: string }> = {
+  home: { dot: 'bg-teal-400', badge: 'border-teal-400/45 text-teal-300', on: 'border-teal-300 bg-teal-400/15 text-teal-200' },
+  daily: { dot: 'bg-emerald-400', badge: 'border-cyan-400/45 text-cyan-300', on: 'border-indigo-200 bg-indigo-400/20 text-white' },
+  in: { dot: 'bg-amber-400', badge: 'border-amber-400/45 text-amber-300', on: 'border-amber-300 bg-amber-400/15 text-amber-200' },
+  out: { dot: 'bg-rose-400', badge: 'border-rose-400/45 text-rose-300', on: 'border-rose-300 bg-rose-400/15 text-rose-200' },
+  reports: { dot: 'bg-violet-400', badge: 'border-violet-400/45 text-violet-300', on: 'border-violet-300 bg-violet-400/15 text-violet-200' },
+  people: { dot: 'bg-sky-400', badge: 'border-sky-400/45 text-sky-300', on: 'border-sky-300 bg-sky-400/15 text-sky-200' },
+};
+
+/** The small code beside a menu item: quiet, brighter on the page you're on. */
+function CodeBadge({ code, on }: { code: string; on: boolean }) {
+  return (
+    <span title={`Shortcut: type ${code} in the search bar`} className={cn('ml-auto shrink-0 rounded-md border px-1.5 text-[11px] font-semibold leading-[18px] tabular-nums', on ? 'border-white/40 text-white' : 'border-white/15 text-slate-400')}>
+      {code}
+    </span>
+  );
+}
+
+/** Every code in the menu with the page it opens, for the search bar. */
+function navCodes(sections: NavSection[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const sec of sections)
+    for (const item of sec.items) {
+      if (item.code) out.set(item.code.toUpperCase(), item.children?.[0]?.to ?? item.to);
+      for (const c of item.children ?? []) if (c.code) out.set(c.code.toUpperCase(), c.to);
+    }
+  return out;
 }
 
 interface NavItem {
@@ -35,6 +74,8 @@ interface NavItem {
   end?: boolean;
   /** Sub-menu: the item becomes an expandable group. */
   children?: NavChild[];
+  /** Code shown beside the item (single items) or the group's name (its items are numbered after it: A, then A1, A2…). */
+  code?: string;
 }
 
 /** A labelled block of the sidebar ("Service", "Finance"…). */
@@ -78,38 +119,38 @@ function useNav(): NavSection[] {
 
   const accounts = can('accounts.view');
   return [
-    { items: [{ to: '/dashboard', label: t('nav.dashboard'), icon: icon(LayoutDashboard), show: can('dashboard.view') }] },
+    { items: [{ to: '/dashboard', code: 'D', label: t('nav.dashboard'), icon: icon(LayoutDashboard), show: can('dashboard.view') }] },
     {
       label: t('section.service'),
       items: [
-        { to: '/jobs', label: t('nav.jobs'), icon: icon(Wrench), show: can('jobs.view') },
-        { to: '/service-locations', label: t('nav.serviceLocations'), icon: icon(MapPin), show: can('jobs.view') },
-        { to: '/customers', label: t('nav.customers'), icon: icon(Users), show: can('customers.view') },
+        { to: '/jobs', code: 'J', label: t('nav.jobs'), icon: icon(Wrench), show: can('jobs.view') },
+        { to: '/enquiries', code: 'Q', label: t('nav.enquiries'), icon: icon(Inbox), show: can('enquiries.view') },
+        { to: '/service-locations', code: 'L', label: t('nav.serviceLocations'), icon: icon(MapPin), show: can('jobs.view') },
+        { to: '/customers', code: 'C', label: t('nav.customers'), icon: icon(Users), show: can('customers.view') },
       ],
     },
     {
       label: t('section.finance'),
       items: [
-        { to: '/estimates', label: t('nav.estimates'), icon: icon(FileSignature), show: can('estimates.view') },
-        { to: '/invoices', label: t('nav.invoices'), icon: icon(Receipt), show: can('invoices.view') },
+        { to: '/estimates', code: 'E', label: t('nav.estimates'), icon: icon(FileSignature), show: can('estimates.view') },
+        { to: '/invoices', code: 'I', label: t('nav.invoices'), icon: icon(Receipt), show: can('invoices.view') },
         {
           to: '/accounts',
           label: t('nav.accounts'),
           icon: icon(Landmark),
           show: accounts || can('cash.verify'),
+          code: 'A',
           children: [
             // In the order a day goes: see where things stand, check the day, then money in, money out, and the books.
-            { to: '/accounts', label: t('nav.accountsOverview'), show: accounts, end: true },
-            { to: '/accounts/register', label: t('nav.dailyRegister'), show: accounts, group: t('nav.groupDaily') },
-            { to: '/accounts/cash-close', label: t('nav.cashClose'), show: can('cash.verify'), group: t('nav.groupDaily') },
-            { to: '/accounts/receipts', label: t('nav.receipts'), show: can('payments.record'), group: t('nav.groupIn') },
-            { to: '/accounts/income', label: t('nav.income'), show: can('expenses.manage'), group: t('nav.groupIn') },
-            { to: '/accounts/receivables', label: t('nav.receivables'), show: accounts, group: t('nav.groupIn') },
-            { to: '/accounts/expenses', label: t('nav.expenses'), show: can('expenses.manage'), group: t('nav.groupOut') },
-            { to: '/accounts/expense-claims', label: t('nav.expenseClaims'), show: can('expenses.manage'), group: t('nav.groupOut') },
-            { to: '/accounts/cash-bank', label: t('nav.cashBank'), show: accounts, group: t('nav.groupReports') },
-            { to: '/accounts/books', label: t('nav.dayBook'), show: accounts, group: t('nav.groupReports') },
-            { to: '/accounts/profit-loss', label: t('nav.profitLoss'), show: accounts, group: t('nav.groupReports') },
+            // The register is the day's desk: cash from technicians, claims, money in and out, and closing the day.
+            { to: '/accounts', label: t('nav.accountsOverview'), show: accounts, end: true, code: 'A1', tone: 'home' },
+            { to: '/accounts/register', label: t('nav.dailyRegister'), show: accounts, group: t('nav.groupDaily'), code: 'A2', tone: 'daily' },
+            { to: '/accounts/cash-close', label: t('nav.cashClose'), show: can('cash.verify'), group: t('nav.groupDaily'), code: 'A3', tone: 'daily' },
+            { to: can('payments.record') ? '/accounts/receipts' : '/accounts/income', label: t('nav.receipts'), show: can('payments.record') || can('expenses.manage'), group: t('nav.groupIn'), also: ['/accounts/income'], code: 'A4', tone: 'in' },
+            { to: '/accounts/receivables', label: t('nav.receivables'), show: accounts, group: t('nav.groupIn'), code: 'A5', tone: 'in' },
+            { to: '/accounts/expenses', label: t('nav.expenses'), show: can('expenses.manage'), group: t('nav.groupOut'), also: ['/accounts/expense-claims'], code: 'A6', tone: 'out' },
+            { to: '/accounts/ledger', label: t('nav.ledger'), show: accounts, group: t('nav.groupReports'), code: 'A7', tone: 'reports' },
+            { to: '/accounts/profit-loss', label: t('nav.profitLoss'), show: accounts, group: t('nav.groupReports'), code: 'A8', tone: 'reports' },
           ],
         },
       ],
@@ -117,8 +158,8 @@ function useNav(): NavSection[] {
     {
       label: t('section.stock'),
       items: [
-        { to: '/inventory', label: t('nav.inventory'), icon: icon(Boxes), show: can('inventory.view') },
-        { to: '/assets', label: t('nav.assets'), icon: icon(Hammer), show: can('assets.view') },
+        { to: '/inventory', code: 'S', label: t('nav.inventory'), icon: icon(Boxes), show: can('inventory.view') },
+        { to: '/assets', code: 'T', label: t('nav.assets'), icon: icon(Hammer), show: can('assets.view') },
       ],
     },
     {
@@ -129,26 +170,27 @@ function useNav(): NavSection[] {
           label: t('nav.hr'),
           icon: icon(UsersRound),
           show: can('hr.view') || can('leave.approve') || can('payroll.manage'),
+          code: 'H',
           children: [
-            { to: '/hr', label: t('nav.hrToday'), show: can('hr.view'), end: true },
-            { to: '/hr/trips', label: t('nav.trips'), show: can('hr.view') },
-            { to: '/hr/attendance', label: t('nav.attendance'), show: can('hr.view') },
-            { to: '/hr/leave', label: t('nav.leave'), show: can('leave.approve') },
-            { to: '/hr/employees', label: t('nav.employees'), show: can('payroll.manage') },
-            { to: '/hr/payroll', label: t('nav.payroll'), show: can('payroll.manage') },
+            { to: '/hr', label: t('nav.hrToday'), show: can('hr.view'), end: true, code: 'H1', tone: 'people' },
+            { to: '/hr/trips', label: t('nav.trips'), show: can('hr.view'), code: 'H2', tone: 'people' },
+            { to: '/hr/attendance', label: t('nav.attendance'), show: can('hr.view'), code: 'H3', tone: 'people' },
+            { to: '/hr/leave', label: t('nav.leave'), show: can('leave.approve'), code: 'H4', tone: 'people' },
+            { to: '/hr/employees', label: t('nav.employees'), show: can('payroll.manage'), code: 'H5', tone: 'people' },
+            { to: '/hr/payroll', label: t('nav.payroll'), show: can('payroll.manage'), code: 'H6', tone: 'people' },
           ],
         },
-        { to: '/team', label: t('nav.team'), icon: icon(ShieldCheck), show: can('users.view') },
-        { to: '/me', label: t('nav.me'), icon: icon(CalendarCheck), show: can('self.service') },
+        { to: '/team', code: 'U', label: t('nav.team'), icon: icon(ShieldCheck), show: can('users.view') },
+        { to: '/me', code: 'M', label: t('nav.me'), icon: icon(CalendarCheck), show: can('self.service') },
       ],
     },
     {
       label: t('section.insights'),
-      items: [{ to: '/reports', label: t('nav.reports'), icon: icon(FileBarChart), show: can('reports.view') }],
+      items: [{ to: '/reports', code: 'R', label: t('nav.reports'), icon: icon(FileBarChart), show: can('reports.view') }],
     },
     {
       label: t('section.admin'),
-      items: [{ to: '/settings', label: t('nav.settings'), icon: icon(Settings), show: can('settings.manage') }],
+      items: [{ to: '/settings', code: 'G', label: t('nav.settings'), icon: icon(Settings), show: can('settings.manage') }],
     },
   ];
 }
@@ -234,22 +276,47 @@ function NavGroup({ item, collapsed, onExpand }: { item: NavItem; collapsed: boo
     <div>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={cn(itemClass(false, false), 'w-full', inside && 'text-white')}>
         {item.icon}
-        <span className="flex-1 truncate text-left">{item.label}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <span className="truncate">{item.label}</span>
+          {item.code && (
+            <span title={`Type ${item.code}1, ${item.code}2… in the search bar to open a page`} className="rounded-md bg-orange-500 px-1.5 text-[11px] font-bold leading-[18px] text-white">
+              {item.code}
+            </span>
+          )}
+        </span>
         <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} />
       </button>
       {open && (
         <div className="mb-1 ml-[1.32rem] mt-0.5 space-y-0.5 border-l border-white/10 pl-3">
           {children.map((c, i) => (
             <Fragment key={c.to}>
-            {c.group && c.group !== children[i - 1]?.group && <p className="px-3 pb-0.5 pt-2.5 text-[11px] font-medium text-slate-500">{c.group}</p>}
+            {c.group && c.group !== children[i - 1]?.group && (
+              <p className="relative px-3 pb-0.5 pt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {/* The group's dot sits on the sub-menu's line. */}
+                {c.tone && <span className={cn('absolute -left-[16.5px] top-[17px] h-2 w-2 rounded-full ring-2 ring-navy-900', TONE[c.tone].dot)} aria-hidden />}
+                {c.group}
+              </p>
+            )}
             <NavLink
               to={c.to}
               end={c.end}
               className={({ isActive }) =>
-                cn('block truncate rounded-md px-3 py-1.5 text-[13px] transition-colors', isActive ? 'bg-white/[0.08] font-medium text-white' : 'text-slate-400 hover:bg-white/[0.05] hover:text-white')
+                cn('flex items-center justify-between gap-2 rounded-md px-3 py-1.5 text-[13px] transition-colors', isActive || c.also?.some((p) => location.pathname.startsWith(p)) ? 'bg-white/[0.08] font-medium text-white' : 'text-slate-400 hover:bg-white/[0.05] hover:text-white')
               }
             >
-              {c.label}
+              {({ isActive }) => {
+                const on = isActive || !!c.also?.some((p) => location.pathname.startsWith(p));
+                return (
+                  <>
+                    <span className="min-w-0 leading-snug">{c.label}</span>
+                    {c.code && c.tone && (
+                      <span title={`Shortcut: type ${c.code} in the search bar`} className={cn('shrink-0 rounded-md border px-1 text-[11px] font-semibold leading-[18px] tabular-nums', on ? TONE[c.tone].on : TONE[c.tone].badge)}>
+                        {c.code}
+                      </span>
+                    )}
+                  </>
+                );
+              }}
             </NavLink>
             </Fragment>
           ))}
@@ -304,6 +371,7 @@ function Sidebar({ sections, collapsed, onToggle, onExpand, onNews, mobile }: { 
                         <ActiveBar show={isActive} />
                         {item.icon}
                         {!collapsed && <span className="truncate">{item.label}</span>}
+                        {!collapsed && item.code && <CodeBadge code={item.code} on={isActive} />}
                       </>
                     )}
                   </NavLink>
@@ -421,8 +489,9 @@ export function AppShell() {
           <Link to="/" className="lg:hidden" aria-label="Servon home">
             <LogoMark className="h-7 w-auto" />
           </Link>
-          {user?.role !== 'super_admin' && <GlobalSearch />}
+          {user?.role !== 'super_admin' && <GlobalSearch codes={navCodes(sections)} />}
           <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
+            {!isTech && user?.role !== 'super_admin' && <QuickActions />}
             {!isTech && user?.role !== 'super_admin' && user?.abilities.includes('punch') && <PunchButton />}
             <LanguageSwitcher className="hidden sm:block" />
             {user?.role !== 'super_admin' && <NotificationBell />}
@@ -441,7 +510,9 @@ export function AppShell() {
               </div>
             }
           >
-            <Outlet />
+            <PageErrorBoundary resetKey={location.pathname}>
+              <Outlet />
+            </PageErrorBoundary>
           </Suspense>
         </main>
       </div>
@@ -560,7 +631,7 @@ function PunchButton() {
   );
 }
 
-function GlobalSearch() {
+function GlobalSearch({ codes }: { codes: Map<string, string> }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -571,7 +642,16 @@ function GlobalSearch() {
       className="hidden w-full max-w-md sm:block"
       onSubmit={(e) => {
         e.preventDefault();
-        if (value.trim()) navigate(`${target}?search=${encodeURIComponent(value.trim())}`);
+        const typed = value.trim();
+        if (!typed) return;
+        // A menu code ("A2") opens that page; anything else searches jobs.
+        const page = codes.get(typed.toUpperCase());
+        if (page) {
+          setValue('');
+          navigate(page);
+          return;
+        }
+        navigate(`${target}?search=${encodeURIComponent(typed)}`);
       }}
     >
       <SearchInput value={value} onChange={setValue} delay={0} placeholder={t('shell.search')} />

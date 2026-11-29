@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowDownLeft, Check, ChevronRight, Landmark, Lock, Scale } from 'lucide-react';
+import { AlertTriangle, ArrowDownLeft, Check, ChevronRight, Landmark, Lock, Receipt, Scale } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useListQuery, useStaffOptions } from '@/lib/hooks';
@@ -11,6 +11,7 @@ import type { CashClose, CashSummary } from '@/lib/types';
 import { Avatar, Button, Card, DataTable, EmptyState, Field, FilterBar, Input, Modal, PageHeader, Pagination, Select, Tabs, Textarea } from '@/components/ui';
 import { StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
+import { TakeCashDialog } from './DailyDesk';
 
 type Tab = 'queue' | 'in_hand';
 
@@ -22,7 +23,7 @@ interface Overview {
 interface Ledger {
   technician: { id: number; name: string };
   cash_in_hand: number;
-  entries: { date: string; type: 'collection' | 'deposit' | 'discrepancy'; description: string; amount: number; balance: number }[];
+  entries: { date: string; type: 'collection' | 'deposit' | 'discrepancy' | 'expense'; description: string; amount: number; balance: number }[];
 }
 
 /** A technician holding cash whose last handover is this many days old (or who never handed over) is flagged. */
@@ -172,9 +173,14 @@ function DifferencePill({ close }: { close: CashClose }) {
   );
 }
 
+type Handover = CashClose & { is_latest?: boolean; latest_close_date?: string | null };
+
 function Queue() {
   const navigate = useNavigate();
-  const list = useListQuery<CashClose>('cash-closes', '/accounts/cash-close');
+  const list = useListQuery<Handover>('cash-closes', '/accounts/cash-close');
+  // Checking a handover and taking its cash in is one step, right from the list.
+  const [taking, setTaking] = useState<Handover | null>(null);
+  const waitingLater = (c: Handover) => !!list.data?.data.some((o) => o.technician_id === c.technician_id && o.close_date === c.latest_close_date && o.status === 'submitted');
   const { data: techs } = useStaffOptions('technician');
   const f = list.filters;
   const status = f.status ?? '';
@@ -286,12 +292,18 @@ function Queue() {
             key: 'go',
             header: '',
             hideOnMobile: true,
-            className: 'w-24 text-right',
+            className: 'w-32 text-right',
             render: (c) =>
               c.status === 'submitted' ? (
-                <span className="inline-flex items-center gap-0.5 text-sm font-medium text-brand-700">
-                  Check <ChevronRight className="h-4 w-4" aria-hidden />
-                </span>
+                <Button
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTaking(c);
+                  }}
+                >
+                  Count &amp; take
+                </Button>
               ) : (
                 <ChevronRight className="ml-auto h-4 w-4 text-slate-300" aria-hidden />
               ),
@@ -299,6 +311,13 @@ function Queue() {
         ]}
       />
       <Pagination meta={list.data?.meta} onPage={(p) => list.setFilter('page', String(p))} />
+      {taking && (
+        <TakeCashDialog
+          close={taking}
+          later={taking.is_latest === false && taking.latest_close_date ? { date: taking.latest_close_date, waiting: waitingLater(taking) } : null}
+          onClose={() => setTaking(null)}
+        />
+      )}
     </Card>
   );
 }
@@ -374,12 +393,16 @@ const ENTRY: Record<Ledger['entries'][number]['type'], { icon: ReactNode; tone: 
   collection: { icon: <ArrowDownLeft className="h-4 w-4" />, tone: 'bg-brand-50 text-brand-700' },
   deposit: { icon: <Landmark className="h-4 w-4" />, tone: 'bg-accent-50 text-accent-700' },
   discrepancy: { icon: <Scale className="h-4 w-4" />, tone: 'bg-red-50 text-red-700' },
+  // Spent from the cash they collected (an expense claim): it reduces what they hold.
+  expense: { icon: <Receipt className="h-4 w-4" />, tone: 'bg-amber-50 text-amber-800' },
 };
+// An entry kind this screen doesn't know yet still shows, rather than breaking the page.
+const entryStyle = (type: string) => ENTRY[type as keyof typeof ENTRY] ?? { icon: <ArrowDownLeft className="h-4 w-4" />, tone: 'bg-slate-100 text-slate-600' };
 
 function LedgerDialog({ technicianId, onClose }: { technicianId: number; onClose: () => void }) {
   const q = useQuery({ queryKey: ['ledger', technicianId], queryFn: () => api.get<Envelope<Ledger>>('/accounts/ledger', { technician_id: technicianId }).then((r) => r.data) });
   return (
-    <Modal open onClose={onClose} size="xl" title={q.data ? `${q.data.technician.name}’s cash ledger` : 'Cash ledger'} description="Every collection, deposit and correction, newest first.">
+    <Modal open onClose={onClose} size="xl" title={q.data ? `${q.data.technician.name}’s cash ledger` : 'Cash ledger'} description="Every collection, expense paid from it, deposit and correction.">
       {q.data && (
         <div className="mb-4 flex items-baseline justify-between rounded-lg bg-slate-50 px-4 py-3">
           <span className="text-sm text-slate-500">Holding now</span>
@@ -396,8 +419,8 @@ function LedgerDialog({ technicianId, onClose }: { technicianId: number; onClose
             header: 'Entry',
             render: (e) => (
               <span className="flex items-center gap-3">
-                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', ENTRY[e.type].tone)} aria-hidden>
-                  {ENTRY[e.type].icon}
+                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full', entryStyle(e.type).tone)} aria-hidden>
+                  {entryStyle(e.type).icon}
                 </span>
                 <span className="min-w-0">
                   <span className="block text-slate-900">{e.description}</span>
@@ -409,7 +432,7 @@ function LedgerDialog({ technicianId, onClose }: { technicianId: number; onClose
           {
             key: 'amt',
             header: 'Amount',
-            render: (e) => <span className={cn('font-medium', e.type === 'deposit' ? 'text-accent-700' : e.type === 'discrepancy' ? 'text-red-700' : 'text-slate-900')}>{e.amount > 0 ? '+' : ''}{money(e.amount)}</span>,
+            render: (e) => <span className={cn('font-medium', e.type === 'deposit' ? 'text-accent-700' : e.type === 'discrepancy' ? 'text-red-700' : e.type === 'expense' ? 'text-amber-800' : 'text-slate-900')}>{e.amount > 0 ? '+' : ''}{money(e.amount)}</span>,
             className: 'text-right tabular-nums whitespace-nowrap',
             headerClassName: 'text-right',
           },

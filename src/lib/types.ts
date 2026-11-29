@@ -755,6 +755,8 @@ export interface CashClose {
   total_cash_collected: number;
   total_cheque_collected: number;
   total_digital_collected: number;
+  /** Expense claims paid from the collected cash. */
+  total_expenses?: number;
   expected_in_hand: number;
   amount_confirmed: number;
   technician_remarks: string | null;
@@ -810,7 +812,7 @@ export interface NotificationItem {
 export interface ReportColumn {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'quantity' | 'money' | 'date' | 'datetime';
+  type: 'text' | 'number' | 'quantity' | 'money' | 'date' | 'datetime' | 'location';
 }
 
 export interface ReportData {

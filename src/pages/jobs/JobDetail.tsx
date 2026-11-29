@@ -57,12 +57,12 @@ function loggedLine(job: Job) {
   return `${logged} ${days === 0 ? 'Opened today.' : `Open for ${days} day${days === 1 ? '' : 's'}.`}`;
 }
 
-/** The small "Edit" in a card's header, so the fix sits next to the thing being fixed. */
+/** The one place to correct the job: CRM call ID, unit, complaint and job details are all in the same form. */
 function EditButton({ onClick }: { onClick: () => void }) {
   return (
-    <Hint text="Corrects the product, complaint, priority, call type, location or branch. To change the visit time or the technician, use Change at the top of the page, so the people involved are notified.">
-      <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={onClick}>
-        Edit
+    <Hint text="Corrects the CRM call ID, the unit, the complaint, priority, call type, location or branch, all in one form. To change the visit time or the technician, use Change, so the people involved are notified.">
+      <Button icon={<Pencil className="h-4 w-4" />} onClick={onClick}>
+        Edit job
       </Button>
     </Hint>
   );
@@ -102,6 +102,7 @@ export default function JobDetail() {
             description={loggedLine(job)}
             actions={
               <>
+                {editable && <EditButton onClick={() => setDialog('edit')} />}
                 {can('jobs.manage') && (
                   <Hint text="Creates a new job linked to this one, copying the customer, product, complaint and technician. Use it for a revisit or a repeat complaint.">
                     <Button variant="secondary" icon={<Repeat2 className="h-4 w-4" />} onClick={() => setDialog('followup')}>
@@ -144,8 +145,8 @@ export default function JobDetail() {
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <div className="min-w-0 space-y-6 lg:col-span-2">
-              <ComplaintCard job={job} onEdit={editable ? () => setDialog('edit') : undefined} />
-              <ProductCard job={job} onEdit={editable ? () => setDialog('edit') : undefined} onSetModel={editable ? () => setDialog('model') : undefined} />
+              <ComplaintCard job={job} />
+              <ProductCard job={job} canEdit={editable} onSetModel={editable ? () => setDialog('model') : undefined} />
               <VisitsCard job={job} />
               <PhotosCard job={job} />
             </div>
@@ -153,7 +154,7 @@ export default function JobDetail() {
             <div className="min-w-0 space-y-6">
               <ChargesCard job={job} />
               {can('estimates.view') && <EstimatesCard job={job} canCreate={can('estimates.manage')} />}
-              <JobInfoCard job={job} onEdit={editable ? () => setDialog('edit') : undefined} />
+              <JobInfoCard job={job} />
               <CustomerLocationCard job={job} canManage={manage} visitLat={lastVisit?.location_lat} visitLng={lastVisit?.location_lng} />
               <FeedbackCard job={job} canMark={can('jobs.manage')} />
               <ActivityCard job={job} />
@@ -177,9 +178,9 @@ export default function JobDetail() {
 }
 
 /** What the customer reported. */
-function ComplaintCard({ job, onEdit }: { job: Job; onEdit?: () => void }) {
+function ComplaintCard({ job }: { job: Job }) {
   return (
-    <Card title="Complaint" actions={onEdit && <EditButton onClick={onEdit} />}>
+    <Card title="Complaint">
       <div className="grid gap-4 text-sm sm:grid-cols-2">
         {[
           ['Service type', job.complaint_type?.name],
@@ -204,7 +205,7 @@ function ComplaintCard({ job, onEdit }: { job: Job; onEdit?: () => void }) {
 }
 
 /** The unit being serviced. Model is often unknown when the job is logged, so it can be filled in here. */
-function ProductCard({ job, onEdit, onSetModel }: { job: Job; onEdit?: () => void; onSetModel?: () => void }) {
+function ProductCard({ job, canEdit, onSetModel }: { job: Job; canEdit?: boolean; onSetModel?: () => void }) {
   const unit = job.customer_product;
   // A missing model only needs attention while the job is still open.
   const model = unit?.model_no ?? (
@@ -215,9 +216,9 @@ function ProductCard({ job, onEdit, onSetModel }: { job: Job; onEdit?: () => voi
     )
   );
   return (
-    <Card title="Product" actions={onEdit && <EditButton onClick={onEdit} />}>
+    <Card title="Product">
       {!unit ? (
-        <p className="text-sm text-slate-500">No product recorded for this job yet.{onEdit && ' Use Edit to add it.'}</p>
+        <p className="text-sm text-slate-500">No product recorded for this job yet.{canEdit && ' Use Edit job at the top to add it.'}</p>
       ) : (
         <div className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
           <Row k="Brand" v={unit.product?.brand?.name ?? unit.brand?.name ?? '—'} />
@@ -522,9 +523,9 @@ function ChargesCard({ job }: { job: Job }) {
   );
 }
 
-function JobInfoCard({ job, onEdit }: { job: Job; onEdit?: () => void }) {
+function JobInfoCard({ job }: { job: Job }) {
   return (
-    <Card title="Job details" actions={onEdit && <EditButton onClick={onEdit} />}>
+    <Card title="Job details">
       <div className="space-y-2 text-sm">
         <Row k="Call type" v={label(job.call_type)} />
         <Row k="Branch" v={job.branch?.name ?? '—'} />

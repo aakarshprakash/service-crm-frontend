@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, type Envelope } from '@/lib/api';
 import { fieldError, useApiMutation, useLookups, useStaffOptions } from '@/lib/hooks';
 import { fromLocalInput, toLocalInput } from '@/lib/format';
-import type { CustomerProduct, Job } from '@/lib/types';
+import { unitLabel, type Customer, type CustomerProduct, type Job } from '@/lib/types';
 import { Button, Combobox, Field, Input, Modal, Select, Textarea } from '@/components/ui';
 import { RichTextField } from '@/components/RichText';
-import { ModelField, ProductCategoryField, ProductFields, productPayload, unitDraft, type ProductDraft } from '@/pages/customers/CustomerForm';
+import { ModelField, ProductCategoryField, ProductFields, emptyProduct, productPayload, unitDraft, type ProductDraft } from '@/pages/customers/CustomerForm';
 import { Hint } from '@/components/tutorial';
 
 /** The dialogs opened from the job detail page. Each one does one job-level action. */
@@ -42,7 +42,21 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
   const unit = job.customer_product;
   // The product was logged with just its brand; model, serial and warranty are completed here.
   const [product, setProduct] = useState<ProductDraft>(unitDraft(unit));
+  // Which of the customer's units the job is for: logged against the wrong AC, it can be switched here.
+  // null = a unit the customer doesn't have on record yet.
+  const [unitId, setUnitId] = useState<number | null>(job.customer_product_id ?? null);
+  const customerUnits = useQuery({
+    queryKey: ['customer', String(job.customer_id)],
+    queryFn: () => api.get<Envelope<{ customer: Customer & { products?: CustomerProduct[] } }>>(`/customers/${job.customer_id}`).then((r) => r.data),
+  });
+  const units = customerUnits.data?.customer.products ?? (unit ? [unit] : []);
+  const pickUnit = (value: string) => {
+    const chosen = value === 'new' ? null : units.find((u) => String(u.id) === value) ?? null;
+    setUnitId(chosen?.id ?? null);
+    setProduct(chosen ? unitDraft(chosen) : { ...emptyProduct });
+  };
   const [form, setForm] = useState({
+    crm_call_id: job.crm_call_id,
     complaint_type_id: s(job.complaint_type_id),
     complaint_summary_id: s(job.complaint_summary_id),
     complaint_details: job.complaint_details_html ?? job.complaint_details ?? '',
@@ -64,11 +78,12 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
   const qc = useQueryClient();
   const m = useApiMutation(
     async (body: object) => {
-      // 1. Save the product details (update the job's product, or record one if it had none).
-      let productId = job.customer_product_id;
+      // 1. Save the unit: the chosen one only if its details were changed, or record a new one.
+      let productId = unitId;
       const hasProduct = product.brand_id || product.model_no.trim() || product.category_id || product.serial_no.trim();
+      const saved = units.find((u) => u.id === productId);
       if (productId) {
-        await api.patch(`/customers/${job.customer_id}/products/${productId}`, productPayload(product));
+        if (!saved || JSON.stringify(unitDraft(saved)) !== JSON.stringify(product)) await api.patch(`/customers/${job.customer_id}/products/${productId}`, productPayload(product));
       } else if (hasProduct) {
         productId = (await api.post<Envelope<CustomerProduct>>(`/customers/${job.customer_id}/products`, productPayload(product))).data.id;
       }
@@ -109,6 +124,8 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
                 service_location_id: id(form.service_location_id),
                 branch_id: id(form.branch_id),
                 complaint_details: form.complaint_details || null,
+                // Sent only when changed, so saving other details never trips over the number.
+                crm_call_id: form.crm_call_id.trim() === job.crm_call_id ? undefined : form.crm_call_id.trim(),
                 product_category: form.product_category.trim() || null,
                 customer_satisfaction_code: form.customer_satisfaction_code.trim() || null,
               })
@@ -119,7 +136,23 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
         </>
       }
     >
+      <Field label="External CRM call ID" required error={f('crm_call_id')} hint="The job’s number, e.g. the brand’s complaint number. It must not be used by another job." className="mb-5 sm:max-w-sm">
+        <Input value={form.crm_call_id} onChange={(e) => set('crm_call_id', e.target.value)} maxLength={50} autoComplete="off" />
+      </Field>
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Product details</p>
+      {units.length > 0 && (
+        <Field label="Which unit is this job for?" error={f('customer_product_id')} hint={units.length > 1 ? 'The customer has more than one unit: pick the right one before changing its details.' : undefined} className="mb-4 sm:max-w-md">
+          <Select value={unitId === null ? 'new' : String(unitId)} onChange={(e) => pickUnit(e.target.value)}>
+            {units.map((u) => (
+              <option key={u.id} value={u.id}>
+                {unitLabel(u)}
+                {u.serial_no ? ` · S/N ${u.serial_no}` : ''}
+              </option>
+            ))}
+            <option value="new">A different unit (new)</option>
+          </Select>
+        </Field>
+      )}
       <ProductFields
         value={product}
         onChange={setProduct}
