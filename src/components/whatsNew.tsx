@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpenCheck, CalendarCheck, Inbox, Plus, ReceiptText } from 'lucide-react';
+import { BookOpenCheck, CalendarCheck, Hash, Inbox, Plus, ReceiptText } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 
 export const APP_VERSION = __APP_VERSION__;
@@ -13,6 +13,7 @@ const ITEMS = [
   { icon: Inbox, key: 'enquiries23' },
   { icon: ReceiptText, key: 'gst23' },
   { icon: Plus, key: 'quick23' },
+  { icon: Hash, key: 'codes23' },
 ] as const;
 
 /** Opens the "What's new" dialog once per version per browser. */

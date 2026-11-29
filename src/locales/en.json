@@ -95,6 +95,7 @@
     "enquiries23": { "title": "Enquiries", "text": "Log service and sales enquiries, set call-back dates, keep a follow-up trail, then book a job or make a quotation from the enquiry." },
     "gst23": { "title": "Make a bill GST, your way", "text": "Turn a non-GST bill into a GST bill with GST included in the prices or added on top, and see the new total before you change it." },
     "quick23": { "title": "“+ New” and the technician report", "text": "Start a job, an enquiry, an expense or a counter bill from the + New button at the top of any page, and see each technician’s visits on the map in Reports. Job search also finds CRM numbers typed in part." },
+    "codes23": { "title": "Menu codes", "text": "Every menu item has a short code beside it, such as J for Jobs or A2 for the Daily register. Type the code in the search bar at the top and press Enter to go straight there." },
     "languages": { "title": "English, हिन्दी and മലയാളം", "text": "Use Servon in English, Hindi or Malayalam. Change it any time from the language menu at the top." },
     "accounts": { "title": "Accounts", "text": "A new Accounts menu: overview, receivables with aging, receipts, cash & bank books with deposits, day book and a profit & loss statement." },
     "upi": { "title": "UPI QR payments", "text": "Add your UPI IDs in Settings → Master data. Invoices, walk-in bills and PDFs then show a “scan to pay” QR for the amount due." },
