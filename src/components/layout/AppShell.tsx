@@ -37,6 +37,8 @@ interface NavChild {
   also?: string[];
   /** Short code shown on the item; typed in the top search bar, it opens the page (e.g. "A2"). */
   code?: string;
+  /** Code shown on the group's heading (set on the group's first item); it opens that first item. */
+  groupCode?: string;
   /** The colour of the item's group: its heading dot and its code badge. */
   tone?: Tone;
 }
@@ -69,7 +71,10 @@ function navCodes(sections: NavSection[]): Map<string, string> {
   for (const sec of sections)
     for (const item of sec.items) {
       if (item.code) out.set(item.code.toUpperCase(), item.children?.[0]?.to ?? item.to);
-      for (const c of item.children ?? []) if (c.code) out.set(c.code.toUpperCase(), c.to);
+      for (const c of item.children ?? []) {
+        if (c.code) out.set(c.code.toUpperCase(), c.to);
+        if (c.groupCode) out.set(c.groupCode.toUpperCase(), c.to);
+      }
     }
   return out;
 }
@@ -180,11 +185,11 @@ function useNav(): NavSection[] {
           code: 'P',
           // In the order the work goes: see where things stand, find a part, then the numbered steps, then reports.
           children: [
-            // Codes P1–P7 down the menu, as in Accounts; the steps keep their 1–4 circles (the pages say "Step 1 of 4").
+            // Codes down the menu as in Accounts; the four steps share one code on their heading (P3 opens step 1).
             { to: '/spares', label: t('nav.sparesOverview'), show: true, end: true, code: 'P1', tone: 'home' as const },
             { to: '/spares/register', label: t('nav.sparesRegister'), show: true, code: 'P2', tone: 'home' as const },
-            ...STEPS.map((st, i) => ({ to: st.to, label: t(SPARE_STEP_LABEL[st.key]), show: true, step: st.n, count: stepCount(st.key, spares), group: t('nav.groupSparesSteps'), code: `P${i + 3}`, tone: 'steps' as const })),
-            { to: '/spares/reports', label: t('nav.sparesReports'), show: true, group: t('nav.groupSparesMore'), code: 'P7', tone: 'reports' as const },
+            ...STEPS.map((st, i) => ({ to: st.to, label: t(SPARE_STEP_LABEL[st.key]), show: true, step: st.n, count: stepCount(st.key, spares), group: t('nav.groupSparesSteps'), tone: 'steps' as const, ...(i === 0 ? { groupCode: 'P3' } : {}) })),
+            { to: '/spares/reports', label: t('nav.sparesReports'), show: true, group: t('nav.groupSparesMore'), code: 'P4', tone: 'reports' as const },
           ],
         },
         { to: '/assets', code: 'T', label: t('nav.assets'), icon: icon(Hammer), show: can('assets.view') },
@@ -319,10 +324,15 @@ function NavGroup({ item, collapsed, onExpand }: { item: NavItem; collapsed: boo
           {children.map((c, i) => (
             <Fragment key={c.to}>
             {c.group && c.group !== children[i - 1]?.group && (
-              <p className="relative px-3 pb-0.5 pt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="relative flex items-center justify-between gap-2 px-3 pb-0.5 pt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 {/* The group's dot sits on the sub-menu's line. */}
                 {c.tone && <span className={cn('absolute -left-[16.5px] top-[17px] h-2 w-2 rounded-full ring-2 ring-navy-900', TONE[c.tone].dot)} aria-hidden />}
-                {c.group}
+                <span>{c.group}</span>
+                {c.groupCode && c.tone && (
+                  <span title={`Shortcut: type ${c.groupCode} in the search bar`} className={cn('shrink-0 rounded-md border px-1 text-[11px] font-semibold normal-case leading-[18px] tracking-normal tabular-nums', TONE[c.tone].badge)}>
+                    {c.groupCode}
+                  </span>
+                )}
               </p>
             )}
             <NavLink
