@@ -5,6 +5,7 @@ import { Check, ChevronRight } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { date } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { SegmentTick, segmentFocus, segmentItem, segmentTrack } from '@/components/ui';
 
 export type Status =
   | 'unsorted' | 'pending_inspection' | 'pending_dispatch' | 'pending_return' | 'return_completed' | 'replacement_completed'
@@ -212,19 +213,18 @@ export function useSparesSummary(params: Record<string, string | undefined> = {}
 /** A row of mutually exclusive choices; the chosen one is filled. */
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
-      {options.map((o) => (
+    <div role="radiogroup" aria-label={label} className={cn('inline-flex flex-wrap gap-1', segmentTrack)}>
+      {options.map((o, i) => (
         <button
           key={o.value}
           type="button"
           role="radio"
           aria-checked={value === o.value}
+          {...segmentFocus(value === o.value, i, options.some((x) => x.value === value))}
           onClick={() => onChange(o.value)}
-          className={cn(
-            'rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
-            value === o.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900',
-          )}
+          className={segmentItem(value === o.value)}
         >
+          <SegmentTick on={value === o.value} />
           {o.label}
         </button>
       ))}

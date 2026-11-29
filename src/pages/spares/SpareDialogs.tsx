@@ -285,7 +285,7 @@ export function SpareEditor({ spare, open, couriers, onClose }: { spare: BrandSp
             <Segmented<OwStage> label="OW stage" value={(f.ow_stage || 'marked') as OwStage} onChange={(v) => setF((p) => ({ ...p, ow_stage: v }))}
               options={(Object.keys(OW_STAGE) as OwStage[]).map((k) => ({
                 value: k,
-                label: <span className="inline-flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-sm ${OW_STAGE[k].swatch}`} aria-hidden />{OW_STAGE[k].label}</span>,
+                label: <span className="inline-flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-sm ring-1 ring-white/90 ${OW_STAGE[k].swatch}`} aria-hidden />{OW_STAGE[k].label}</span>,
               }))} />
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {input('ow_billed_on', 'Billed by Lloyd on', { type: 'date' })}

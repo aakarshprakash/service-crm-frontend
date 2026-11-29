@@ -52,7 +52,7 @@ export default function RegisterPage() {
 
       <Card padded={false}>
         <FilterBar>
-          <SearchInput value={f.search ?? ''} onChange={(v) => list.setFilter('search', v)} placeholder="Search bill, material, CRM ID, customer, inspection, LR" className="sm:w-96" />
+          <SearchInput value={f.search ?? ''} onChange={(v) => list.setFilter('search', v)} placeholder="Search bill, material, CRM ID, customer name or phone, inspection, LR" className="sm:w-96" />
           <Select value={warrantyValue} onChange={(e) => setWarranty(e.target.value)} aria-label="Warranty" className="sm:w-48">
             <option value="">Warranty and OW</option>
             <option value="path:warranty">Warranty</option>
@@ -68,6 +68,11 @@ export default function RegisterPage() {
               <option key={st} value={st}>{STATUS[st].label}{summary.data ? ` (${summary.data.by_status[st].count})` : ''}</option>
             ))}
           </Select>
+          <Select value={f.linked ?? ''} onChange={(e) => list.setFilter('linked', e.target.value)} aria-label="Customer link" className="sm:w-56">
+            <option value="">Linked or not</option>
+            <option value="yes">Linked to a job (customer known)</option>
+            <option value="no">Not linked to a job</option>
+          </Select>
           <Select value={f.period ?? ''} onChange={(e) => list.setFilter('period', e.target.value)} aria-label="Billing date" className="sm:w-44">
             {PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
           </Select>
@@ -80,9 +85,10 @@ export default function RegisterPage() {
           onPage={(p) => list.setFilter('page', String(p))}
           listFilter={server}
           actions={ALL_STEPS}
+          showPaperwork={false}
           couriers={summary.data?.couriers ?? []}
           manage={manage}
-          empty={<EmptyState title={hasFilters ? 'No part matches' : 'No parts yet'} message={hasFilters ? 'Try another status, warranty type, date or search.' : 'Upload the Excel Lloyd sends with each bill.'} />}
+          empty={<EmptyState title={hasFilters ? 'No part matches' : 'No parts yet'} message={hasFilters ? 'Try another status, warranty type, customer link, date or search.' : 'Upload the Excel Lloyd sends with each bill.'} />}
         />
       </Card>
 

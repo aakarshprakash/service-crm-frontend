@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight, Inbox, RefreshCw, Search } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Inbox, RefreshCw, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ApiError } from '@/lib/api';
 import { Button, Spinner } from './primitives';
@@ -151,6 +151,42 @@ export function StatCard({ label, value, hint, icon, tone = 'blue', onClick }: {
       </div>
     </Tag>
   );
+}
+
+/**
+ * A "pick one" choice laid out as a row of buttons. The chosen one is filled in the brand colour with a tick,
+ * so it reads as selected at a glance (not only by a slight shade), also for colour-blind people.
+ */
+export const segmentTrack = 'rounded-lg border border-slate-200 bg-slate-50 p-1';
+export function segmentItem(on: boolean): string {
+  return cn(
+    'inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-40',
+    on ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 hover:bg-white hover:text-slate-900',
+  );
+}
+/**
+ * Keyboard and focus for a "pick one" row, as for radio buttons: Tab reaches only the chosen option (so a dialog
+ * opens with focus on the choice already made, not on the first one), and the arrow keys move the choice.
+ * `index` is the option's place in the row; `anyOn` whether one is chosen (if none, the first takes the Tab stop).
+ */
+export function segmentFocus(on: boolean, index: number, anyOn: boolean) {
+  return {
+    tabIndex: on || (!anyOn && index === 0) ? 0 : -1,
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      const radios = [...(e.currentTarget.closest('[role=radiogroup]')?.querySelectorAll<HTMLElement>('[role=radio]:not([disabled])') ?? [])];
+      const next = radios[(radios.indexOf(e.currentTarget) + step + radios.length) % radios.length];
+      next?.focus();
+      next?.click();
+    },
+  };
+}
+
+/** The tick shown on the chosen option. */
+export function SegmentTick({ on }: { on: boolean }) {
+  return on ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null;
 }
 
 export function Tabs<T extends string>({ tabs, value, onChange, className }: { tabs: { value: T; label: ReactNode; count?: number }[]; value: T; onChange: (v: T) => void; className?: string }) {

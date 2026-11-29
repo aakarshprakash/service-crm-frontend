@@ -8,7 +8,7 @@ import { useLookups } from '@/lib/hooks';
 import { money, qty, toMajor, toMinor, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { unitLabel, type Customer, type CustomerProduct, type Estimate, type InventoryItem, type Job } from '@/lib/types';
-import { Button, Card, Checkbox, Field, Input, PageHeader, QueryState, SearchInput, Select, Textarea, toast } from '@/components/ui';
+import { Button, Card, Checkbox, Field, Input, PageHeader, QueryState, SearchInput, SegmentTick, Select, Textarea, segmentFocus, segmentItem, segmentTrack, toast } from '@/components/ui';
 import { estimateTotals, lineTaxes, sharedRate, UNITS, type Totals } from './estimateParts';
 import { blankLine as blank, lineTotal, LineEditor, newKey, noEnterSubmit, type Line } from './LineEditor';
 import { QuickAddCustomer } from './QuickAddCustomer';
@@ -498,9 +498,10 @@ function CustomerPicker({ customer, customerId, locked, error, onPick, onClear }
 /** Two choices in one rounded track, one of them selected. */
 function Segmented({ label, value, options, onChange }: { label: string; value: boolean; options: { value: boolean; text: string; disabled?: boolean }[]; onChange: (v: boolean) => void }) {
   return (
-    <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1" role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.text} type="button" role="radio" aria-checked={value === o.value} disabled={o.disabled} onClick={() => onChange(o.value)} className={cn('rounded-md py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40', value === o.value ? 'bg-white text-brand-700 shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:text-slate-900')}>
+    <div className={cn('grid grid-cols-2 gap-1', segmentTrack)} role="radiogroup" aria-label={label}>
+      {options.map((o, i) => (
+        <button key={o.text} type="button" role="radio" aria-checked={value === o.value} {...segmentFocus(value === o.value, i, options.some((x) => x.value === value))} disabled={o.disabled} onClick={() => onChange(o.value)} className={segmentItem(value === o.value)}>
+          <SegmentTick on={value === o.value} />
           {o.text}
         </button>
       ))}

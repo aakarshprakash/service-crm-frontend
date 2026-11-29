@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ChevronDown, ChevronRight, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Link2, X } from 'lucide-react';
 import { date, money } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button, DataTable, Pagination } from '@/components/ui';
@@ -29,7 +29,9 @@ type Picked = Map<number, Status>;
  * A list of part lines that can be ticked and moved on in one go. The main button is the next step
  * for the parts ticked; the other steps that make sense here are under "More".
  */
-export function SpareTable({ rows, loading, meta, onPage, listFilter, actions, primaryFor = nextStepFor, couriers, manage, empty }: {
+export function SpareTable({ rows, loading, meta, onPage, listFilter, actions, primaryFor = nextStepFor, couriers, manage, empty, showPaperwork = true }: {
+  /** The paperwork column (inspection, RMA, LR…): useful in the step queues, left out of the register. */
+  showPaperwork?: boolean;
   rows?: BrandSpare[];
   loading: boolean;
   meta?: { current_page: number; last_page: number; total: number; per_page: number };
@@ -170,10 +172,21 @@ export function SpareTable({ rows, loading, meta, onPage, listFilter, actions, p
               header: 'Customer',
               render: (r: BrandSpare) => (
                 <div className="min-w-0 max-w-[9rem] 2xl:max-w-[15rem]">
-                  <p className="truncate text-slate-800">{customerOf(r) ?? <span className="text-slate-400">Not given</span>}</p>
+                  <p className="flex items-center gap-1 truncate text-slate-800">
+                    {r.job?.customer && <Link2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-label="Linked to a job" />}
+                    <span className="truncate">{customerOf(r) ?? <span className="text-slate-400">Not given</span>}</span>
+                  </p>
                   <p className="truncate text-xs text-slate-500">
-                    {r.job ? <Link to={`/jobs/${r.job.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-brand-700 hover:underline">Job {r.job.crm_call_id}</Link>
-                      : r.ticket_no ? `CRM ${r.ticket_no}` : r.po_number}
+                    {r.job ? (
+                      <>
+                        <Link to={`/jobs/${r.job.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-brand-700 hover:underline">Job {r.job.crm_call_id}</Link>
+                        {r.job.customer?.phone && <span className="tabular-nums"> · {r.job.customer.phone}</span>}
+                      </>
+                    ) : r.ticket_no ? (
+                      <span title="No job has this CRM ID as its External CRM call ID">CRM {r.ticket_no} · no job</span>
+                    ) : (
+                      r.po_number
+                    )}
                   </p>
                 </div>
               ),
@@ -186,7 +199,7 @@ export function SpareTable({ rows, loading, meta, onPage, listFilter, actions, p
               headerClassName: 'text-right',
               render: (r: BrandSpare) => <span className="whitespace-nowrap font-semibold tabular-nums text-slate-900">{money(r.value)}</span>,
             },
-            {
+            ...(showPaperwork ? [{
               key: 'paperwork',
               header: 'Paperwork',
               // Only on wide screens; the part's own page always shows it.
@@ -201,7 +214,7 @@ export function SpareTable({ rows, loading, meta, onPage, listFilter, actions, p
                   </div>
                 );
               },
-            },
+            }] : []),
             {
               key: 'status',
               header: 'Status',
@@ -225,7 +238,8 @@ export function SpareTable({ rows, loading, meta, onPage, listFilter, actions, p
   );
 }
 
-const customerOf = (r: BrandSpare) => r.customer_name ?? r.job?.customer?.name ?? null;
+/** Who the part is for: the linked job's customer when there is one (from the CRM), else the name on Lloyd's sheet. */
+const customerOf = (r: BrandSpare) => r.job?.customer?.name ?? r.customer_name ?? null;
 
 /** Stays at the bottom of the screen while parts are ticked: how many, and what to do with them. */
 function BulkBar({ count, value, primary, actions, onAction, onClear }: {
