@@ -85,8 +85,8 @@ function useNav(): NavSection[] {
     {
       label: t('section.service'),
       items: [
-        { to: '/enquiries', label: t('nav.enquiries'), icon: icon(Inbox), show: can('enquiries.view') },
         { to: '/jobs', label: t('nav.jobs'), icon: icon(Wrench), show: can('jobs.view') },
+        { to: '/enquiries', label: t('nav.enquiries'), icon: icon(Inbox), show: can('enquiries.view') },
         { to: '/service-locations', label: t('nav.serviceLocations'), icon: icon(MapPin), show: can('jobs.view') },
         { to: '/customers', label: t('nav.customers'), icon: icon(Users), show: can('customers.view') },
       ],
