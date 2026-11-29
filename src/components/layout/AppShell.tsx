@@ -29,6 +29,31 @@ interface NavChild {
   group?: string;
   /** Other pages that belong to this item (its tabs), so it stays highlighted on them. */
   also?: string[];
+  /** Short code shown on the item; typed in the top search bar, it opens the page (e.g. "A2"). */
+  code?: string;
+  /** The colour of the item's group: its heading dot and its code badge. */
+  tone?: Tone;
+}
+
+type Tone = 'home' | 'daily' | 'in' | 'out' | 'reports';
+/** One colour per kind of work: the group heading's dot, and the code badge (normal / on the open page). Full class names, so Tailwind keeps them. */
+const TONE: Record<Tone, { dot: string; badge: string; on: string }> = {
+  home: { dot: 'bg-teal-400', badge: 'border-teal-400/45 text-teal-300', on: 'border-teal-300 bg-teal-400/15 text-teal-200' },
+  daily: { dot: 'bg-emerald-400', badge: 'border-cyan-400/45 text-cyan-300', on: 'border-indigo-200 bg-indigo-400/20 text-white' },
+  in: { dot: 'bg-amber-400', badge: 'border-amber-400/45 text-amber-300', on: 'border-amber-300 bg-amber-400/15 text-amber-200' },
+  out: { dot: 'bg-rose-400', badge: 'border-rose-400/45 text-rose-300', on: 'border-rose-300 bg-rose-400/15 text-rose-200' },
+  reports: { dot: 'bg-violet-400', badge: 'border-violet-400/45 text-violet-300', on: 'border-violet-300 bg-violet-400/15 text-violet-200' },
+};
+
+/** Every code in the menu with the page it opens, for the search bar. */
+function navCodes(sections: NavSection[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const sec of sections)
+    for (const item of sec.items) {
+      if (item.code && item.children?.[0]) out.set(item.code.toUpperCase(), item.children[0].to);
+      for (const c of item.children ?? []) if (c.code) out.set(c.code.toUpperCase(), c.to);
+    }
+  return out;
 }
 
 interface NavItem {
@@ -39,6 +64,8 @@ interface NavItem {
   end?: boolean;
   /** Sub-menu: the item becomes an expandable group. */
   children?: NavChild[];
+  /** Code shown beside the group's name; its items are numbered after it (A, then A1, A2…). */
+  code?: string;
 }
 
 /** A labelled block of the sidebar ("Service", "Finance"…). */
@@ -102,17 +129,18 @@ function useNav(): NavSection[] {
           label: t('nav.accounts'),
           icon: icon(Landmark),
           show: accounts || can('cash.verify'),
+          code: 'A',
           children: [
             // In the order a day goes: see where things stand, check the day, then money in, money out, and the books.
             // The register is the day's desk: cash from technicians, claims, money in and out, and closing the day.
-            { to: '/accounts', label: t('nav.accountsOverview'), show: accounts, end: true },
-            { to: '/accounts/register', label: t('nav.dailyRegister'), show: accounts, group: t('nav.groupDaily') },
-            { to: '/accounts/cash-close', label: t('nav.cashClose'), show: can('cash.verify'), group: t('nav.groupDaily') },
-            { to: can('payments.record') ? '/accounts/receipts' : '/accounts/income', label: t('nav.receipts'), show: can('payments.record') || can('expenses.manage'), group: t('nav.groupIn'), also: ['/accounts/income'] },
-            { to: '/accounts/receivables', label: t('nav.receivables'), show: accounts, group: t('nav.groupIn') },
-            { to: '/accounts/expenses', label: t('nav.expenses'), show: can('expenses.manage'), group: t('nav.groupOut'), also: ['/accounts/expense-claims'] },
-            { to: '/accounts/ledger', label: t('nav.ledger'), show: accounts, group: t('nav.groupReports') },
-            { to: '/accounts/profit-loss', label: t('nav.profitLoss'), show: accounts, group: t('nav.groupReports') },
+            { to: '/accounts', label: t('nav.accountsOverview'), show: accounts, end: true, code: 'A1', tone: 'home' },
+            { to: '/accounts/register', label: t('nav.dailyRegister'), show: accounts, group: t('nav.groupDaily'), code: 'A2', tone: 'daily' },
+            { to: '/accounts/cash-close', label: t('nav.cashClose'), show: can('cash.verify'), group: t('nav.groupDaily'), code: 'A3', tone: 'daily' },
+            { to: can('payments.record') ? '/accounts/receipts' : '/accounts/income', label: t('nav.receipts'), show: can('payments.record') || can('expenses.manage'), group: t('nav.groupIn'), also: ['/accounts/income'], code: 'A4', tone: 'in' },
+            { to: '/accounts/receivables', label: t('nav.receivables'), show: accounts, group: t('nav.groupIn'), code: 'A5', tone: 'in' },
+            { to: '/accounts/expenses', label: t('nav.expenses'), show: can('expenses.manage'), group: t('nav.groupOut'), also: ['/accounts/expense-claims'], code: 'A6', tone: 'out' },
+            { to: '/accounts/ledger', label: t('nav.ledger'), show: accounts, group: t('nav.groupReports'), code: 'A7', tone: 'reports' },
+            { to: '/accounts/profit-loss', label: t('nav.profitLoss'), show: accounts, group: t('nav.groupReports'), code: 'A8', tone: 'reports' },
           ],
         },
       ],
@@ -237,22 +265,47 @@ function NavGroup({ item, collapsed, onExpand }: { item: NavItem; collapsed: boo
     <div>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={cn(itemClass(false, false), 'w-full', inside && 'text-white')}>
         {item.icon}
-        <span className="flex-1 truncate text-left">{item.label}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <span className="truncate">{item.label}</span>
+          {item.code && (
+            <span title={`Type ${item.code}1, ${item.code}2… in the search bar to open a page`} className="rounded-md bg-orange-500 px-1.5 text-[11px] font-bold leading-[18px] text-white">
+              {item.code}
+            </span>
+          )}
+        </span>
         <ChevronDown className={cn('h-4 w-4 shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} />
       </button>
       {open && (
         <div className="mb-1 ml-[1.32rem] mt-0.5 space-y-0.5 border-l border-white/10 pl-3">
           {children.map((c, i) => (
             <Fragment key={c.to}>
-            {c.group && c.group !== children[i - 1]?.group && <p className="px-3 pb-0.5 pt-2.5 text-[11px] font-medium text-slate-500">{c.group}</p>}
+            {c.group && c.group !== children[i - 1]?.group && (
+              <p className="relative px-3 pb-0.5 pt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                {/* The group's dot sits on the sub-menu's line. */}
+                {c.tone && <span className={cn('absolute -left-[16.5px] top-[17px] h-2 w-2 rounded-full ring-2 ring-navy-900', TONE[c.tone].dot)} aria-hidden />}
+                {c.group}
+              </p>
+            )}
             <NavLink
               to={c.to}
               end={c.end}
               className={({ isActive }) =>
-                cn('block truncate rounded-md px-3 py-1.5 text-[13px] transition-colors', isActive || c.also?.some((p) => location.pathname.startsWith(p)) ? 'bg-white/[0.08] font-medium text-white' : 'text-slate-400 hover:bg-white/[0.05] hover:text-white')
+                cn('flex items-center justify-between gap-2 rounded-md px-3 py-1.5 text-[13px] transition-colors', isActive || c.also?.some((p) => location.pathname.startsWith(p)) ? 'bg-white/[0.08] font-medium text-white' : 'text-slate-400 hover:bg-white/[0.05] hover:text-white')
               }
             >
-              {c.label}
+              {({ isActive }) => {
+                const on = isActive || !!c.also?.some((p) => location.pathname.startsWith(p));
+                return (
+                  <>
+                    <span className="truncate">{c.label}</span>
+                    {c.code && c.tone && (
+                      <span title={`Shortcut: type ${c.code} in the search bar`} className={cn('shrink-0 rounded-md border px-1.5 text-[11px] font-semibold leading-[18px] tabular-nums', on ? TONE[c.tone].on : TONE[c.tone].badge)}>
+                        {c.code}
+                      </span>
+                    )}
+                  </>
+                );
+              }}
             </NavLink>
             </Fragment>
           ))}
@@ -424,7 +477,7 @@ export function AppShell() {
           <Link to="/" className="lg:hidden" aria-label="Servon home">
             <LogoMark className="h-7 w-auto" />
           </Link>
-          {user?.role !== 'super_admin' && <GlobalSearch />}
+          {user?.role !== 'super_admin' && <GlobalSearch codes={navCodes(sections)} />}
           <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
             {!isTech && user?.role !== 'super_admin' && <QuickActions />}
             {!isTech && user?.role !== 'super_admin' && user?.abilities.includes('punch') && <PunchButton />}
@@ -566,7 +619,7 @@ function PunchButton() {
   );
 }
 
-function GlobalSearch() {
+function GlobalSearch({ codes }: { codes: Map<string, string> }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -577,7 +630,16 @@ function GlobalSearch() {
       className="hidden w-full max-w-md sm:block"
       onSubmit={(e) => {
         e.preventDefault();
-        if (value.trim()) navigate(`${target}?search=${encodeURIComponent(value.trim())}`);
+        const typed = value.trim();
+        if (!typed) return;
+        // A menu code ("A2") opens that page; anything else searches jobs.
+        const page = codes.get(typed.toUpperCase());
+        if (page) {
+          setValue('');
+          navigate(page);
+          return;
+        }
+        navigate(`${target}?search=${encodeURIComponent(typed)}`);
       }}
     >
       <SearchInput value={value} onChange={setValue} delay={0} placeholder={t('shell.search')} />
