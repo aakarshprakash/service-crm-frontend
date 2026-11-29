@@ -481,6 +481,8 @@ export interface Lookups {
     estimate_prices?: 'before_gst' | 'include_gst' | null;
     /** Settings → GST: whether the prices on a counter bill include GST or have it added on top. */
     walkin_prices?: 'before_gst' | 'include_gst' | null;
+    /** The same for bills from technician visits (the technician can change a new bill). */
+    job_prices?: 'before_gst' | 'include_gst' | null;
   };
   /** The company signature and stamp: whether they are uploaded, and whether a new estimate shows them by default. */
   signature?: {
@@ -753,6 +755,8 @@ export interface CashClose {
   total_cash_collected: number;
   total_cheque_collected: number;
   total_digital_collected: number;
+  /** Expense claims paid from the collected cash. */
+  total_expenses?: number;
   expected_in_hand: number;
   amount_confirmed: number;
   technician_remarks: string | null;
@@ -808,7 +812,7 @@ export interface NotificationItem {
 export interface ReportColumn {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'quantity' | 'money' | 'date' | 'datetime';
+  type: 'text' | 'number' | 'quantity' | 'money' | 'date' | 'datetime' | 'location';
 }
 
 export interface ReportData {

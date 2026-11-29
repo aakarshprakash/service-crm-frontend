@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Landmark, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, HandCoins, Landmark } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { fieldError, useApiMutation } from '@/lib/hooks';
 import { date, dateTime, money, toMajor, toMinor, today } from '@/lib/format';
@@ -9,11 +9,15 @@ import type { CashClose, CashSummary } from '@/lib/types';
 import { Button, Card, DataTable, Field, Input, Modal, PageHeader, QueryState, Select, Textarea } from '@/components/ui';
 import { MethodLabel, StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
+import { TakeCashDialog } from './DailyDesk';
+
+/** The close, and whether it is the technician's latest (cash is taken in against the latest one). */
+type Close = CashClose & { is_latest?: boolean; latest_close_date?: string | null; latest_waiting?: boolean };
 
 export default function CashCloseDetail() {
   const { id } = useParams();
-  const q = useQuery({ queryKey: ['cash-close', id], queryFn: () => api.get<Envelope<{ close: CashClose; payments: CashSummary['payments'] }>>(`/accounts/cash-close/${id}`).then((r) => r.data) });
-  const [dialog, setDialog] = useState<'verify' | 'deposit' | null>(null);
+  const q = useQuery({ queryKey: ['cash-close', id], queryFn: () => api.get<Envelope<{ close: Close; payments: CashSummary['payments'] }>>(`/accounts/cash-close/${id}`).then((r) => r.data) });
+  const [dialog, setDialog] = useState<'take' | 'deposit' | null>(null);
   const c = q.data?.close;
   const techMismatch = c && c.amount_confirmed !== c.expected_in_hand;
 
@@ -24,7 +28,7 @@ export default function CashCloseDetail() {
           <PageHeader
             back={
               <Link to="/accounts/cash-close" className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
-                <ArrowLeft className="h-4 w-4" /> Cash close
+                <ArrowLeft className="h-4 w-4" /> Cash from technicians
               </Link>
             }
             title={
@@ -35,17 +39,18 @@ export default function CashCloseDetail() {
             description={`Submitted ${dateTime(c.submitted_at)}${c.force_closed ? ' by admin on behalf of the technician' : ''}${c.branch ? ` · ${c.branch.name}` : ''}`}
             actions={
               <>
+                {/* One step: count what was handed over and say where the cash is now (the office, by default). */}
                 {c.status === 'submitted' && (
-                  <Hint text="Confirms the cash and cheques you physically received from the technician. If your count differs from what was expected, you must add a remark explaining the difference.">
-                    <Button icon={<ShieldCheck className="h-4 w-4" />} onClick={() => setDialog('verify')}>
-                      Verify
+                  <Hint text="Count the cash and cheques the technician handed over, then choose where the cash is now: the office cash (usual), the bank, or still with them. A different count needs a reason.">
+                    <Button icon={<HandCoins className="h-4 w-4" />} onClick={() => setDialog('take')}>
+                      Count &amp; take cash
                     </Button>
                   </Hint>
                 )}
-                {c.status !== 'closed' && c.closing_balance > 0 && (
-                  <Hint text="Logs money deposited to the bank or handed to the office from this close. It can’t be more than the remaining balance, and it only works on the technician’s latest close.">
+                {c.status === 'verified' && c.closing_balance > 0 && c.is_latest !== false && (
+                  <Hint text="The count is saved but the cash stayed with the technician. Record it here when it reaches the office or the bank.">
                     <Button variant="secondary" icon={<Landmark className="h-4 w-4" />} onClick={() => setDialog('deposit')}>
-                      Record deposit
+                      Take the cash now
                     </Button>
                   </Hint>
                 )}
@@ -69,6 +74,7 @@ export default function CashCloseDetail() {
                 <Line k="Opening (carried forward)" v={c.opening_balance} />
                 <Line k="Cash collected" v={c.total_cash_collected} />
                 <Line k="Cheques collected" v={c.total_cheque_collected} />
+                {!!c.total_expenses && <Line k="Spent from it (expense claims)" v={-c.total_expenses} />}
                 <Line k="Expected in hand" v={c.expected_in_hand} strong />
                 <Line k="Declared by technician" v={c.amount_confirmed} />
                 <Line k="Verified count" v={c.amount_verified} />
@@ -112,7 +118,9 @@ export default function CashCloseDetail() {
             </div>
           </div>
 
-          {dialog === 'verify' && <VerifyDialog close={c} onClose={() => setDialog(null)} />}
+          {dialog === 'take' && (
+            <TakeCashDialog close={c} later={c.is_latest === false && c.latest_close_date ? { date: c.latest_close_date, waiting: !!c.latest_waiting } : null} onClose={() => setDialog(null)} />
+          )}
           {dialog === 'deposit' && <DepositDialog close={c} onClose={() => setDialog(null)} />}
         </>
       )}
@@ -129,53 +137,10 @@ function Line({ k, v, strong, red }: { k: string; v: number | null; strong?: boo
   );
 }
 
-function VerifyDialog({ close, onClose }: { close: CashClose; onClose: () => void }) {
-  const [amount, setAmount] = useState(toMajor(close.amount_confirmed) || '0');
-  const [remarks, setRemarks] = useState('');
-  const diff = toMinor(amount) - close.expected_in_hand;
-  const m = useApiMutation(() => api.patch(`/accounts/cash-close/${close.id}/verify`, { amount_verified: toMinor(amount), discrepancy_remarks: remarks || null }), {
-    invalidate: [['cash-close', String(close.id)], ['cash-closes'], ['cash-overview']],
-    toastValidation: false,
-    onSuccess: onClose,
-  });
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title="Verify cash close"
-      description={`Expected in hand: ${money(close.expected_in_hand)}`}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button loading={m.isPending} onClick={() => m.mutate(undefined)}>
-            Mark verified
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <Field label="Amount counted / received" required error={fieldError(m.error, 'amount_verified')}>
-          <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} autoFocus />
-        </Field>
-        {diff !== 0 && (
-          <p className={`rounded-lg p-2 text-sm ${diff < 0 ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'}`}>
-            {diff < 0 ? 'Shortfall' : 'Excess'} of {money(Math.abs(diff))} will be recorded as a discrepancy.
-          </p>
-        )}
-        <Field label="Remarks" required={diff !== 0} error={fieldError(m.error, 'discrepancy_remarks')}>
-          <Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} maxLength={500} />
-        </Field>
-      </div>
-    </Modal>
-  );
-}
-
 function DepositDialog({ close, onClose }: { close: CashClose; onClose: () => void }) {
-  const [form, setForm] = useState({ amount: toMajor(close.closing_balance), deposited_to: 'bank', reference_no: '', deposit_date: today(), remarks: '' });
+  const [form, setForm] = useState({ amount: toMajor(close.closing_balance), deposited_to: 'office', reference_no: '', deposit_date: today(), remarks: '' });
   const m = useApiMutation(() => api.post(`/accounts/cash-close/${close.id}/deposit`, { ...form, amount: toMinor(form.amount), reference_no: form.reference_no || null }), {
-    invalidate: [['cash-close', String(close.id)], ['cash-closes'], ['cash-overview']],
+    invalidate: [['cash-close', String(close.id)], ['cash-closes'], ['cash-overview'], ['books']],
     toastValidation: false,
     onSuccess: onClose,
   });
@@ -183,7 +148,7 @@ function DepositDialog({ close, onClose }: { close: CashClose; onClose: () => vo
     <Modal
       open
       onClose={onClose}
-      title="Record deposit"
+      title="Take the cash"
       description={`Cash still with ${close.technician?.name}: ${money(close.closing_balance)}`}
       footer={
         <>
@@ -202,8 +167,8 @@ function DepositDialog({ close, onClose }: { close: CashClose; onClose: () => vo
         </Field>
         <Field label="Deposited to" required>
           <Select value={form.deposited_to} onChange={(e) => setForm({ ...form, deposited_to: e.target.value })}>
-            <option value="bank">Bank</option>
             <option value="office">Office cash</option>
+            <option value="bank">Paid into the bank</option>
           </Select>
         </Field>
         <Field label="Reference no." required={form.deposited_to === 'bank'} error={fieldError(m.error, 'reference_no')}>

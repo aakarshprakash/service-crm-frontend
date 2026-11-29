@@ -46,6 +46,8 @@
     "expenseClaims": "Staff expense claims",
     "cashBank": "Cash & bank balance",
     "dayBook": "All transactions",
+    "ledger": "Ledger & trial balance",
+    "enquiries": "Enquiries",
     "profitLoss": "Profit & loss",
     "cashClose": "Cash from technicians",
     "hr": "Workforce",
@@ -77,7 +79,7 @@
     "expand": "Expand sidebar",
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
-    "search": "Search call ID, phone, serial no. or CRM ID",
+    "search": "Search CRM no., call ID, phone, serial no. or customer CRM ID",
     "account": "Account menu",
     "profile": "My profile",
     "whatsNew": "What’s new",
@@ -86,6 +88,7 @@
     "trial_one": "Free trial · {{count}} day left. Contact us to activate your subscription.",
     "trial_other": "Free trial · {{count}} days left. Contact us to activate your subscription."
   },
+  "quick": {"new":"New","open":"Quick actions","job":"New job card","jobHint":"Log a complaint","expense":"Add expense","expenseHint":"Money paid out","bill":"Walk-in bill","billHint":"Bill at the counter","techReport":"Technician job report","techReportHint":"Each technician’s visits on the map","enquiry":"New enquiry","enquiryHint":"A repair or sales lead"},
   "punch": { "in": "Punch in", "out": "Punch out" },
   "notifications": {
     "title": "Notifications",
@@ -97,6 +100,12 @@
   "news": {
     "title": "What’s new in Servon {{version}}",
     "gotIt": "Got it",
+    "register23": { "title": "Daily register is your accounts desk", "text": "Take cash from technicians (count and put it in the office in one step), approve staff claims, record payments and expenses, and close the day, all on one screen." },
+    "ledger23": { "title": "Ledger and trial balance", "text": "A professional ledger: Cash, Bank, each customer, Sales, GST payable and every income and expense head, with Dr / Cr balances and a trial balance. Cash & bank and the day book are inside it now." },
+    "enquiries23": { "title": "Enquiries", "text": "Log service and sales enquiries, set call-back dates, keep a follow-up trail, then book a job or make a quotation from the enquiry." },
+    "gst23": { "title": "Make a bill GST, your way", "text": "Turn a non-GST bill into a GST bill with GST included in the prices or added on top, and see the new total before you change it." },
+    "quick23": { "title": "“+ New” and the technician report", "text": "Start a job, an enquiry, an expense or a counter bill from the + New button at the top of any page, and see each technician’s visits on the map in Reports. Job search also finds CRM numbers typed in part." },
+    "codes23": { "title": "Menu codes", "text": "Every menu item has a short code beside it, such as J for Jobs or A2 for the Daily register. Type the code in the search bar at the top and press Enter to go straight there." },
     "languages": { "title": "English, हिन्दी and മലയാളം", "text": "Use Servon in English, Hindi or Malayalam. Change it any time from the language menu at the top." },
     "accounts": { "title": "Accounts", "text": "A new Accounts menu: overview, receivables with aging, receipts, cash & bank books with deposits, day book and a profit & loss statement." },
     "upi": { "title": "UPI QR payments", "text": "Add your UPI IDs in Settings → Master data. Invoices, walk-in bills and PDFs then show a “scan to pay” QR for the amount due." },
