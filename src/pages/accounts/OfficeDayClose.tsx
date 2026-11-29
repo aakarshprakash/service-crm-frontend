@@ -197,8 +197,21 @@ function CloseDayDialog({ date, onClose }: { date: string; onClose: () => void }
 
             <div className="rounded-xl bg-slate-50 px-4 py-4">
               <p className="text-sm text-slate-600">The office should have</p>
-              <p className="mt-0.5 text-3xl font-bold tracking-tight tabular-nums text-navy-900">{expected === null ? '—' : money(expected)}</p>
-              {expected === null && <p className="mt-1 text-sm text-slate-500">Enter the cash at the start of the day first.</p>}
+              {expected === null ? (
+                // First close only: the morning's cash isn't known yet, so show what moved today and what's missing.
+                <>
+                  <p className="mt-1 text-sm font-medium text-slate-800">
+                    Fill in the cash at the start of the day above, and the amount appears here.
+                  </p>
+                  <p className="mt-1 text-sm tabular-nums text-slate-600">
+                    Today so far: <span className="text-emerald-700">+ {money(f.counter_receipts + f.other_income + f.from_technicians + f.from_bank)} came in</span>
+                    {' · '}
+                    <span className="text-red-700">− {money(f.cash_expenses + f.to_bank)} went out</span>
+                  </p>
+                </>
+              ) : (
+                <p className="mt-0.5 text-3xl font-bold tracking-tight tabular-nums text-navy-900">{money(expected)}</p>
+              )}
               <button type="button" onClick={() => setShowSum((s) => !s)} aria-expanded={showSum} className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline">
                 How is this worked out? <ChevronDown className={cn('h-4 w-4 transition-transform', showSum && 'rotate-180')} aria-hidden />
               </button>

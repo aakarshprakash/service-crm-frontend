@@ -41,7 +41,7 @@ interface NavChild {
   tone?: Tone;
 }
 
-type Tone = 'home' | 'daily' | 'in' | 'out' | 'reports' | 'people';
+type Tone = 'home' | 'daily' | 'in' | 'out' | 'reports' | 'people' | 'steps';
 /** One colour per kind of work: the group heading's dot, and the code badge (normal / on the open page). Full class names, so Tailwind keeps them. */
 const TONE: Record<Tone, { dot: string; badge: string; on: string }> = {
   home: { dot: 'bg-teal-400', badge: 'border-teal-400/45 text-teal-300', on: 'border-teal-300 bg-teal-400/15 text-teal-200' },
@@ -50,6 +50,8 @@ const TONE: Record<Tone, { dot: string; badge: string; on: string }> = {
   out: { dot: 'bg-rose-400', badge: 'border-rose-400/45 text-rose-300', on: 'border-rose-300 bg-rose-400/15 text-rose-200' },
   reports: { dot: 'bg-violet-400', badge: 'border-violet-400/45 text-violet-300', on: 'border-violet-300 bg-violet-400/15 text-violet-200' },
   people: { dot: 'bg-sky-400', badge: 'border-sky-400/45 text-sky-300', on: 'border-sky-300 bg-sky-400/15 text-sky-200' },
+  // The SAPRE steps take the orange of their P.
+  steps: { dot: 'bg-orange-400', badge: 'border-orange-400/45 text-orange-300', on: 'border-orange-300 bg-orange-400/15 text-orange-200' },
 };
 
 /** The small code beside a menu item: quiet, brighter on the page you're on. */
@@ -178,10 +180,11 @@ function useNav(): NavSection[] {
           code: 'P',
           // In the order the work goes: see where things stand, find a part, then the numbered steps, then reports.
           children: [
-            { to: '/spares', label: t('nav.sparesOverview'), show: true, end: true },
-            { to: '/spares/register', label: t('nav.sparesRegister'), show: true },
-            ...STEPS.map((st) => ({ to: st.to, label: t(SPARE_STEP_LABEL[st.key]), show: true, step: st.n, count: stepCount(st.key, spares), group: t('nav.groupSparesSteps') })),
-            { to: '/spares/reports', label: t('nav.sparesReports'), show: true, group: t('nav.groupSparesMore') },
+            // Codes P1–P7 down the menu, as in Accounts; the steps keep their 1–4 circles (the pages say "Step 1 of 4").
+            { to: '/spares', label: t('nav.sparesOverview'), show: true, end: true, code: 'P1', tone: 'home' as const },
+            { to: '/spares/register', label: t('nav.sparesRegister'), show: true, code: 'P2', tone: 'home' as const },
+            ...STEPS.map((st, i) => ({ to: st.to, label: t(SPARE_STEP_LABEL[st.key]), show: true, step: st.n, count: stepCount(st.key, spares), group: t('nav.groupSparesSteps'), code: `P${i + 3}`, tone: 'steps' as const })),
+            { to: '/spares/reports', label: t('nav.sparesReports'), show: true, group: t('nav.groupSparesMore'), code: 'P7', tone: 'reports' as const },
           ],
         },
         { to: '/assets', code: 'T', label: t('nav.assets'), icon: icon(Hammer), show: can('assets.view') },
