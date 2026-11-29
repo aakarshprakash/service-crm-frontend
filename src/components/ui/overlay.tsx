@@ -36,7 +36,8 @@ export function Modal({
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     // Focus the first field for keyboard users.
-    setTimeout(() => panel.current?.querySelector<HTMLElement>('input,select,textarea,button:not([data-close])')?.focus(), 30);
+    // The first field or button you can Tab to: a choice row offers only its chosen option, so focus lands there.
+    setTimeout(() => panel.current?.querySelector<HTMLElement>('input:not([tabindex="-1"]),select:not([tabindex="-1"]),textarea:not([tabindex="-1"]),button:not([data-close]):not([tabindex="-1"])')?.focus(), 30);
     return () => {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';

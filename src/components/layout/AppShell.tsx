@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useIsFetching, useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell, Boxes, Building2, CalendarCheck, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardList, CreditCard, FileBarChart, FileSignature, Gauge, Hammer, Home, Inbox, Landmark,
-  LayoutDashboard, LogIn, LogOut, MapPin, Menu, Package, Receipt, Settings, ShieldCheck, Sparkles, UserCircle, Users, UsersRound, Wallet, WifiOff, Wrench, X,
+  LayoutDashboard, LogIn, LogOut, MapPin, Menu, Package, PackageCheck, Receipt, Settings, ShieldCheck, Sparkles, UserCircle, Users, UsersRound, Wallet, WifiOff, Wrench, X,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { api, setToken, type Paginated } from '@/lib/api';
@@ -19,6 +19,8 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { QuickActions } from './QuickActions';
 import { PageErrorBoundary } from '@/components/PageErrorBoundary';
 import { APP_VERSION, WhatsNew, useWhatsNew } from '@/components/whatsNew';
+import { useSparesSummary } from '@/pages/spares/sparesParts';
+import { STEPS, stepCount, type StepKey } from '@/pages/spares/sparesSteps';
 
 interface NavChild {
   to: string;
@@ -27,15 +29,21 @@ interface NavChild {
   end?: boolean;
   /** A small heading shown above the first item of each group inside the sub-menu. */
   group?: string;
+  /** Numbered step of a process, shown in a circle before the label. */
+  step?: number;
+  /** Items waiting there, shown after the label when above zero. */
+  count?: number;
   /** Other pages that belong to this item (its tabs), so it stays highlighted on them. */
   also?: string[];
   /** Short code shown on the item; typed in the top search bar, it opens the page (e.g. "A2"). */
   code?: string;
+  /** Code shown on the group's heading (set on the group's first item); it opens that first item. */
+  groupCode?: string;
   /** The colour of the item's group: its heading dot and its code badge. */
   tone?: Tone;
 }
 
-type Tone = 'home' | 'daily' | 'in' | 'out' | 'reports' | 'people';
+type Tone = 'home' | 'daily' | 'in' | 'out' | 'reports' | 'people' | 'steps';
 /** One colour per kind of work: the group heading's dot, and the code badge (normal / on the open page). Full class names, so Tailwind keeps them. */
 const TONE: Record<Tone, { dot: string; badge: string; on: string }> = {
   home: { dot: 'bg-teal-400', badge: 'border-teal-400/45 text-teal-300', on: 'border-teal-300 bg-teal-400/15 text-teal-200' },
@@ -44,6 +52,8 @@ const TONE: Record<Tone, { dot: string; badge: string; on: string }> = {
   out: { dot: 'bg-rose-400', badge: 'border-rose-400/45 text-rose-300', on: 'border-rose-300 bg-rose-400/15 text-rose-200' },
   reports: { dot: 'bg-violet-400', badge: 'border-violet-400/45 text-violet-300', on: 'border-violet-300 bg-violet-400/15 text-violet-200' },
   people: { dot: 'bg-sky-400', badge: 'border-sky-400/45 text-sky-300', on: 'border-sky-300 bg-sky-400/15 text-sky-200' },
+  // The SAPRE steps take the orange of their P.
+  steps: { dot: 'bg-orange-400', badge: 'border-orange-400/45 text-orange-300', on: 'border-orange-300 bg-orange-400/15 text-orange-200' },
 };
 
 /** The small code beside a menu item: quiet, brighter on the page you're on. */
@@ -61,7 +71,10 @@ function navCodes(sections: NavSection[]): Map<string, string> {
   for (const sec of sections)
     for (const item of sec.items) {
       if (item.code) out.set(item.code.toUpperCase(), item.children?.[0]?.to ?? item.to);
-      for (const c of item.children ?? []) if (c.code) out.set(c.code.toUpperCase(), c.to);
+      for (const c of item.children ?? []) {
+        if (c.code) out.set(c.code.toUpperCase(), c.to);
+        if (c.groupCode) out.set(c.groupCode.toUpperCase(), c.to);
+      }
     }
   return out;
 }
@@ -86,9 +99,14 @@ interface NavSection {
 
 const icon = (C: typeof Home) => <C className="h-[18px] w-[18px] shrink-0" strokeWidth={1.9} />;
 
+const SPARE_STEP_LABEL: Record<StepKey, string> = { billing: 'nav.sparesBilling', inspection: 'nav.sparesInspection', dispatch: 'nav.sparesDispatch', ow: 'nav.sparesOwBilling' };
+
 function useNav(): NavSection[] {
   const { t } = useTranslation();
   const { user, can } = useAuth();
+  const { pathname } = useLocation();
+  // The step counts are only fetched while the SAPRE menu is open (on its pages).
+  const spares = useSparesSummary({}, !!user && can('spares.view') && pathname.startsWith('/spares')).data;
   if (!user) return [];
 
   if (user.role === 'super_admin') {
@@ -159,6 +177,21 @@ function useNav(): NavSection[] {
       label: t('section.stock'),
       items: [
         { to: '/inventory', code: 'S', label: t('nav.inventory'), icon: icon(Boxes), show: can('inventory.view') },
+        {
+          to: '/spares',
+          label: t('nav.spares'),
+          icon: icon(PackageCheck),
+          show: can('spares.view'),
+          code: 'P',
+          // In the order the work goes: see where things stand, find a part, then the numbered steps, then reports.
+          children: [
+            // Codes down the menu as in Accounts; the four steps share one code on their heading (P3 opens step 1).
+            { to: '/spares', label: t('nav.sparesOverview'), show: true, end: true, code: 'P1', tone: 'home' as const },
+            { to: '/spares/register', label: t('nav.sparesRegister'), show: true, code: 'P2', tone: 'home' as const },
+            ...STEPS.map((st, i) => ({ to: st.to, label: t(SPARE_STEP_LABEL[st.key]), show: true, step: st.n, count: stepCount(st.key, spares), group: t('nav.groupSparesSteps'), tone: 'steps' as const, ...(i === 0 ? { groupCode: 'P3' } : {}) })),
+            { to: '/spares/reports', label: t('nav.sparesReports'), show: true, group: t('nav.groupSparesMore'), code: 'P4', tone: 'reports' as const },
+          ],
+        },
         { to: '/assets', code: 'T', label: t('nav.assets'), icon: icon(Hammer), show: can('assets.view') },
       ],
     },
@@ -277,7 +310,7 @@ function NavGroup({ item, collapsed, onExpand }: { item: NavItem; collapsed: boo
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={cn(itemClass(false, false), 'w-full', inside && 'text-white')}>
         {item.icon}
         <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          <span className="truncate">{item.label}</span>
+          <span className="min-w-0 leading-snug">{item.label}</span>
           {item.code && (
             <span title={`Type ${item.code}1, ${item.code}2… in the search bar to open a page`} className="rounded-md bg-orange-500 px-1.5 text-[11px] font-bold leading-[18px] text-white">
               {item.code}
@@ -291,24 +324,33 @@ function NavGroup({ item, collapsed, onExpand }: { item: NavItem; collapsed: boo
           {children.map((c, i) => (
             <Fragment key={c.to}>
             {c.group && c.group !== children[i - 1]?.group && (
-              <p className="relative px-3 pb-0.5 pt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="relative flex items-center justify-between gap-2 px-3 pb-0.5 pt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 {/* The group's dot sits on the sub-menu's line. */}
                 {c.tone && <span className={cn('absolute -left-[16.5px] top-[17px] h-2 w-2 rounded-full ring-2 ring-navy-900', TONE[c.tone].dot)} aria-hidden />}
-                {c.group}
+                <span>{c.group}</span>
+                {c.groupCode && c.tone && (
+                  <span title={`Shortcut: type ${c.groupCode} in the search bar`} className={cn('shrink-0 rounded-md border px-1 text-[11px] font-semibold normal-case leading-[18px] tracking-normal tabular-nums', TONE[c.tone].badge)}>
+                    {c.groupCode}
+                  </span>
+                )}
               </p>
             )}
             <NavLink
               to={c.to}
               end={c.end}
               className={({ isActive }) =>
-                cn('flex items-center justify-between gap-2 rounded-md px-3 py-1.5 text-[13px] transition-colors', isActive || c.also?.some((p) => location.pathname.startsWith(p)) ? 'bg-white/[0.08] font-medium text-white' : 'text-slate-400 hover:bg-white/[0.05] hover:text-white')
+                cn('flex items-center gap-2 rounded-md py-1.5 text-[13px] transition-colors', c.step !== undefined ? 'pl-1.5 pr-2' : 'px-3', isActive || c.also?.some((p) => location.pathname.startsWith(p)) ? 'bg-white/[0.08] font-medium text-white' : 'text-slate-400 hover:bg-white/[0.05] hover:text-white')
               }
             >
               {({ isActive }) => {
                 const on = isActive || !!c.also?.some((p) => location.pathname.startsWith(p));
                 return (
                   <>
-                    <span className="min-w-0 leading-snug">{c.label}</span>
+                    {c.step !== undefined && (
+                      <span aria-hidden className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums', on ? 'bg-brand-500 text-white' : 'bg-white/10 text-slate-300')}>{c.step}</span>
+                    )}
+                    <span className="min-w-0 flex-1 leading-snug">{c.step !== undefined && <span className="sr-only">Step {c.step}: </span>}{c.label}</span>
+                    {!!c.count && <span className="shrink-0 rounded-full bg-amber-400/15 px-1.5 text-[11px] font-semibold tabular-nums text-amber-200" title={`${c.count} waiting`}>{c.count.toLocaleString('en-IN')}</span>}
                     {c.code && c.tone && (
                       <span title={`Shortcut: type ${c.code} in the search bar`} className={cn('shrink-0 rounded-md border px-1 text-[11px] font-semibold leading-[18px] tabular-nums', on ? TONE[c.tone].on : TONE[c.tone].badge)}>
                         {c.code}

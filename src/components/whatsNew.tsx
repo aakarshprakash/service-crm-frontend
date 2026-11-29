@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpenCheck, CalendarCheck, Hash, Inbox, Plus, ReceiptText } from 'lucide-react';
+import { Lock, PackageCheck } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 
 export const APP_VERSION = __APP_VERSION__;
@@ -8,12 +8,8 @@ export const APP_VERSION = __APP_VERSION__;
 const SEEN_KEY = 'servon.whatsNew.seen';
 
 const ITEMS = [
-  { icon: CalendarCheck, key: 'register23' },
-  { icon: BookOpenCheck, key: 'ledger23' },
-  { icon: Inbox, key: 'enquiries23' },
-  { icon: ReceiptText, key: 'gst23' },
-  { icon: Plus, key: 'quick23' },
-  { icon: Hash, key: 'codes23' },
+  { icon: PackageCheck, key: 'spares24' },
+  { icon: Lock, key: 'dayclose24' },
 ] as const;
 
 /** Opens the "What's new" dialog once per version per browser. */

@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **SAPRE – Spare Parts** (Stock & assets): every spare part Lloyd bills, from the bill to its return or payment. Dashboard, Spare Parts Register, the four numbered steps (Billing & Warranty, Inspection & RMA, Dispatch & Return, OW Billing) with how many parts wait at each, reports, a page per part with its history, Excel upload / template / export, and a Lloyd spares card on job pages whose CRM call ID matches. Needs the abilities spares.view / spares.manage.
+- **Menu codes for SAPRE:** P1 Dashboard, P2 Register, P3 the steps (opens step 1), P4 Reports; typed in the top search bar they open the page.
+- **Version 2.4.0:** What's new introduces SAPRE and the clearer first day close.
 - **Security in Employees & salary:** open an employee and the dialog now ends with a Security section: Set temporary password and Email a reset link, with a link to their devices and sessions. Shown to people who can manage users (never for your own account). It is the same component the Team page's Access & security tab uses.
 - **Estimates** (Finance → Estimates): make an estimate for a customer with service and part lines, discount and GST, optionally linked to a job and product. Download the PDF, share it on WhatsApp or copy a link the customer can open, then mark it approved or rejected. Open estimates past their last valid day show as expired. A job page lists its estimates and can start one.
 - **Warranty on the Jobs list:** a green "Under warranty till …" badge on covered jobs (list and board), and a Warranty filter (under / out of warranty).
@@ -14,6 +17,7 @@
 - Settings → Technician app: "Keep completed jobs until feedback is taken" and "Leave in the technician app".
 
 ### Changed
+- **First office day close:** before the morning's cash is entered, "The office should have" says what to fill in and shows what came in and went out today, instead of a bare dash.
 - **HR is now Workforce** in the menu and across the app; "My HR" is "My attendance & pay". Addresses (`/hr/...`) are unchanged.
 - A unit marked in warranty no longer needs a purchase date in the office forms.
 - A unit marked in warranty, extended warranty or AMC with no expiry date now counts as covered.

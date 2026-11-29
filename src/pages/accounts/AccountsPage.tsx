@@ -8,7 +8,7 @@ import { fieldError, useApiMutation, useListQuery, useStaffOptions } from '@/lib
 import { date, dateTime, money, relative, toMajor, toMinor, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { CashClose, CashSummary } from '@/lib/types';
-import { Avatar, Button, Card, DataTable, EmptyState, Field, FilterBar, Input, Modal, PageHeader, Pagination, Select, Tabs, Textarea } from '@/components/ui';
+import { Avatar, Button, Card, DataTable, EmptyState, Field, FilterBar, Input, Modal, PageHeader, Pagination, Select, SegmentTick, Tabs, Textarea, segmentFocus, segmentItem, segmentTrack } from '@/components/ui';
 import { StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
 import { TakeCashDialog } from './DailyDesk';
@@ -187,19 +187,18 @@ function Queue() {
   return (
     <Card padded={false}>
       <FilterBar>
-        <div role="radiogroup" aria-label="Status" className="inline-flex shrink-0 rounded-lg bg-slate-100 p-0.5">
-          {STATUS_FILTERS.map((s) => (
+        <div role="radiogroup" aria-label="Status" className={cn('inline-flex shrink-0 gap-1', segmentTrack)}>
+          {STATUS_FILTERS.map((s, i) => (
             <button
               key={s.value}
               type="button"
               role="radio"
               aria-checked={status === s.value}
+              {...segmentFocus(status === s.value, i, STATUS_FILTERS.some((x) => x.value === status))}
               onClick={() => list.setFilter('status', s.value)}
-              className={cn(
-                'rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
-                status === s.value ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500 hover:text-slate-800',
-              )}
+              className={segmentItem(status === s.value)}
             >
+              <SegmentTick on={status === s.value} />
               {s.label}
             </button>
           ))}

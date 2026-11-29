@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { QrCode } from "lucide-react";
 import { money, toMajor } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Button, Field, Input } from "@/components/ui";
+import { Button, Field, Input, SegmentTick, segmentFocus, segmentItem, segmentTrack } from "@/components/ui";
 
 /** A two-way switch, e.g. GST bill or not, and whether the prices include GST. */
 export function Choice<T extends string | boolean>({
@@ -22,26 +22,24 @@ export function Choice<T extends string | boolean>({
   return (
     <div
       className={cn(
-        "grid gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1",
+        "grid gap-1",
+        segmentTrack,
         columns === 5 ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-2",
       )}
       role="radiogroup"
       aria-label={label}
     >
-      {options.map(([v, text]) => (
+      {options.map(([v, text], i) => (
         <button
           key={text}
           type="button"
           role="radio"
           aria-checked={value === v}
+          {...segmentFocus(value === v, i, options.some(([x]) => x === value))}
           onClick={() => onChange(v)}
-          className={cn(
-            "rounded-md px-2 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
-            value === v
-              ? "bg-white text-brand-700 shadow-sm"
-              : "text-slate-600 hover:text-slate-900",
-          )}
+          className={cn(segmentItem(value === v), "px-2")}
         >
+          <SegmentTick on={value === v} />
           {text}
         </button>
       ))}
