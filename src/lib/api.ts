@@ -90,11 +90,27 @@ export function toQuery(params?: Query): string {
  */
 const TIMEOUT_MS = { read: 30_000, write: 45_000, upload: 120_000 };
 
+/**
+ * A save whose answer never arrived (timeout, dropped connection, server error) may still have been
+ * stored. Sending that same save again reuses its Idempotency-Key, so the server hands back the first
+ * save instead of making a copy. Any other answer settles it, and the next save gets a fresh key.
+ */
+const unsettledSaves = new Map<string, string>();
+const isUnsettled = (status: number) => status === 409 || status === 429 || status >= 500;
+const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const isForm = body instanceof FormData;
 
   const headers = authHeaders({ Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' });
   if (!isForm && body !== undefined) headers['Content-Type'] = 'application/json';
+  const json_ = !isForm && body !== undefined ? JSON.stringify(body) : undefined;
+  const save = method === 'POST' && json_ !== undefined ? `${path}\n${json_}` : null;
+  if (save) {
+    const key = unsettledSaves.get(save) ?? newKey();
+    unsettledSaves.set(save, key);
+    headers['Idempotency-Key'] = key;
+  }
 
   let res: Response;
   let text: string;
@@ -104,7 +120,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     res = await fetch(BASE + path, {
       method,
       headers,
-      body: isForm ? (body as FormData) : body !== undefined ? JSON.stringify(body) : undefined,
+      body: isForm ? (body as FormData) : json_,
       signal: controller.signal,
     });
     text = await res.text();
@@ -113,6 +129,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } finally {
     clearTimeout(timer);
   }
+
+  if (save && !isUnsettled(res.status)) unsettledSaves.delete(save);
 
   let json: any = null;
   try {
