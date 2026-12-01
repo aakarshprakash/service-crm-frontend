@@ -126,7 +126,7 @@ export function ConfirmDialog({
 
 // ---- Toasts ---------------------------------------------------------------
 
-type ToastItem = { id: number; message: string; tone: 'success' | 'error' | 'info' };
+type ToastItem = { id: number; message: string; tone: 'success' | 'error' | 'info'; title?: string; onClick?: () => void };
 let listeners: ((items: ToastItem[]) => void)[] = [];
 let items: ToastItem[] = [];
 let nextId = 1;
@@ -136,18 +136,21 @@ function emit() {
 }
 
 export const toast = {
-  show(message: string, tone: ToastItem['tone'] = 'info') {
+  show(message: string, tone: ToastItem['tone'] = 'info', extra: Pick<ToastItem, 'title' | 'onClick'> = {}) {
     const id = nextId++;
-    items = [...items, { id, message, tone }].slice(-4);
+    items = [...items, { id, message, tone, ...extra }].slice(-4);
     emit();
-    setTimeout(() => {
-      items = items.filter((t) => t.id !== id);
-      emit();
-    }, tone === 'error' ? 6000 : 3500);
+    setTimeout(() => toast.dismiss(id), extra.onClick ? 10000 : tone === 'error' ? 6000 : 3500);
+  },
+  dismiss(id: number) {
+    items = items.filter((t) => t.id !== id);
+    emit();
   },
   success: (m: string) => toast.show(m, 'success'),
   error: (m: string) => toast.show(m, 'error'),
   info: (m: string) => toast.show(m, 'info'),
+  /** A new notification: title and text, stays up longer, and opens what it is about when clicked. */
+  notify: (title: string, message: string, onClick: () => void) => toast.show(message, 'info', { title, onClick }),
 };
 
 export function Toaster() {
@@ -161,19 +164,31 @@ export function Toaster() {
 
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4 sm:bottom-auto sm:left-auto sm:right-4 sm:top-4 sm:items-end" aria-live="polite">
-      {list.map((t) => (
-        <div
-          key={t.id}
-          className={cn(
-            'pointer-events-auto w-full max-w-sm rounded-xl px-4 py-3 text-sm font-medium shadow-lg ring-1 animate-fade-in',
-            t.tone === 'success' && 'bg-emerald-600 text-white ring-emerald-700',
-            t.tone === 'error' && 'bg-red-600 text-white ring-red-700',
-            t.tone === 'info' && 'bg-slate-900 text-white ring-slate-800',
-          )}
-        >
-          {t.message}
-        </div>
-      ))}
+      {list.map((t) => {
+        const Tag = t.onClick ? 'button' : 'div';
+        return (
+          <Tag
+            key={t.id}
+            {...(t.onClick && {
+              type: 'button' as const,
+              onClick: () => {
+                toast.dismiss(t.id);
+                t.onClick?.();
+              },
+            })}
+            className={cn(
+              'pointer-events-auto block w-full max-w-sm rounded-xl px-4 py-3 text-left text-sm font-medium shadow-lg ring-1 animate-fade-in',
+              t.tone === 'success' && 'bg-emerald-600 text-white ring-emerald-700',
+              t.tone === 'error' && 'bg-red-600 text-white ring-red-700',
+              t.tone === 'info' && 'bg-slate-900 text-white ring-slate-800',
+              t.onClick && 'hover:bg-slate-800',
+            )}
+          >
+            {t.title && <span className="block font-semibold">{t.title}</span>}
+            <span className={cn(t.title && 'block font-normal text-slate-200')}>{t.message}</span>
+          </Tag>
+        );
+      })}
     </div>,
     document.body,
   );

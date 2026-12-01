@@ -16,6 +16,7 @@ import { Avatar, Badge, Button, Card, EmptyState, PageHeader, QueryState, Select
 import { StatusBadge, Stars } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
 import type { Priority } from '@/lib/types';
+import { JobUpdatesStrip } from './JobUpdatesStrip';
 
 interface TodayVisit {
   id: number;
@@ -114,6 +115,7 @@ export default function Dashboard() {
       <QueryState loading={q.isLoading} error={q.error} onRetry={q.refetch}>
         {d && (
           <div className="space-y-6">
+            {can('jobs.manage') && <JobUpdatesStrip />}
             <Attention d={d} />
             <TodayTiles d={d} />
 
