@@ -7,6 +7,7 @@ import { api, ApiError, type Envelope, type Paginated } from "@/lib/api";
 import { useAuth } from "@/auth/AuthProvider";
 import { useLookups } from "@/lib/hooks";
 import { toMajor, toMinor } from "@/lib/format";
+import { INDIAN_STATES } from "@/lib/india";
 import type { Customer, InventoryItem, Invoice } from "@/lib/types";
 import {
   Avatar,
@@ -31,6 +32,10 @@ import {
 } from "./walkin/BillLines";
 import { Choice, Payment, Summary, type Figures } from "./walkin/BillSide";
 
+/** A new customer typed on the bill: name and phone, the rest optional (as on the customer form). */
+const blankCustomer = { name: "", phone: "", address: "", city: "", pincode: "", state: "", gstin: "" };
+type CustomerDraft = typeof blankCustomer;
+
 const blankService = (): BillLine => ({
   key: newLineKey(),
   type: "service",
@@ -49,7 +54,7 @@ export default function WalkInBill() {
   const billing = lookups?.billing;
 
   const [customer, setCustomer] = useState<Customer | null>(null);
-  const [newCustomer, setNewCustomer] = useState({ name: "", phone: "" });
+  const [newCustomer, setNewCustomer] = useState(blankCustomer);
   const [branchId, setBranchId] = useState(
     user?.branch_id ? String(user.branch_id) : "",
   );
@@ -128,10 +133,9 @@ export default function WalkInBill() {
           customer_id: customer?.id ?? null,
           customer: customer
             ? null
-            : {
-                name: newCustomer.name.trim(),
-                phone: newCustomer.phone.trim(),
-              },
+            : Object.fromEntries(
+                Object.entries(newCustomer).map(([k, v]) => [k, v.trim() || null]),
+              ),
           branch_id: branchId ? Number(branchId) : null,
           items: lines.map((l) => ({
             type: l.type,
@@ -159,8 +163,7 @@ export default function WalkInBill() {
           : new ApiError(0, "Something went wrong.");
       setError(apiErr);
       const shown = [
-        "customer.name",
-        "customer.phone",
+        ...Object.keys(blankCustomer).map((k) => `customer.${k}`),
         "reference_no",
         "discount",
         "branch_id",
@@ -430,8 +433,8 @@ function CustomerCard({
 }: {
   customer: Customer | null;
   onCustomer: (c: Customer | null) => void;
-  draft: { name: string; phone: string };
-  onDraft: (d: { name: string; phone: string }) => void;
+  draft: CustomerDraft;
+  onDraft: (d: CustomerDraft) => void;
   errorOf: (field: string) => string | undefined;
 }) {
   const [existing, setExisting] = useState(false);
@@ -542,6 +545,67 @@ function CustomerCard({
                 value={draft.name}
                 maxLength={150}
                 onChange={(e) => onDraft({ ...draft, name: e.target.value })}
+              />
+            </Field>
+            <Field
+              label="Address (optional)"
+              className="sm:col-span-2"
+              error={errorOf("customer.address")}
+            >
+              <Textarea
+                rows={2}
+                value={draft.address}
+                maxLength={500}
+                onChange={(e) => onDraft({ ...draft, address: e.target.value })}
+              />
+            </Field>
+            <Field label="City (optional)" error={errorOf("customer.city")}>
+              <Input
+                value={draft.city}
+                maxLength={100}
+                onChange={(e) => onDraft({ ...draft, city: e.target.value })}
+              />
+            </Field>
+            <Field label="PIN code (optional)" error={errorOf("customer.pincode")}>
+              <Input
+                inputMode="numeric"
+                value={draft.pincode}
+                maxLength={12}
+                onChange={(e) => onDraft({ ...draft, pincode: e.target.value })}
+              />
+            </Field>
+            <Field
+              label="State (optional)"
+              error={errorOf("customer.state")}
+              hint="Decides CGST + SGST or IGST on the bill."
+            >
+              <Select
+                value={draft.state}
+                onChange={(e) => onDraft({ ...draft, state: e.target.value })}
+              >
+                <option value="">Same as company</option>
+                {INDIAN_STATES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field
+              label="GSTIN (optional)"
+              error={errorOf("customer.gstin")}
+              hint="Business customers only – printed on the bill."
+            >
+              <Input
+                value={draft.gstin}
+                maxLength={15}
+                placeholder="e.g. 32ABCDE1234F1Z5"
+                onChange={(e) =>
+                  onDraft({
+                    ...draft,
+                    gstin: e.target.value.toUpperCase().replace(/\s/g, ""),
+                  })
+                }
               />
             </Field>
           </div>

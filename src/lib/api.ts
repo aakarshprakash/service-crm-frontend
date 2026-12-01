@@ -105,7 +105,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const headers = authHeaders({ Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' });
   if (!isForm && body !== undefined) headers['Content-Type'] = 'application/json';
   const json_ = !isForm && body !== undefined ? JSON.stringify(body) : undefined;
-  const save = method === 'POST' && json_ !== undefined ? `${path}\n${json_}` : null;
+  // An upload is the same save again when its fields and files (name, size, type) are the same.
+  const sent = isForm ? [...(body as FormData)].map(([k, v]) => (typeof v === 'string' ? `${k}=${v}` : `${k}:${v.name}:${v.size}:${v.type}`)).join('&') : json_;
+  const save = method === 'POST' && sent !== undefined ? `${path}\n${sent}` : null;
   if (save) {
     const key = unsettledSaves.get(save) ?? newKey();
     unsettledSaves.set(save, key);

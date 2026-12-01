@@ -1,15 +1,15 @@
 import { Fragment, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { useIsFetching, useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-query';
 import {
   Bell, Boxes, Building2, CalendarCheck, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardList, CreditCard, FileBarChart, FileSignature, Gauge, Hammer, Home, Inbox, Landmark,
   LayoutDashboard, LogIn, LogOut, MapPin, Menu, Package, PackageCheck, Receipt, Settings, ShieldCheck, Sparkles, UserCircle, Users, UsersRound, Wallet, WifiOff, Wrench, X,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
-import { api, setToken, type Paginated } from '@/lib/api';
+import { api, setToken } from '@/lib/api';
 import { relative } from '@/lib/format';
-import { useOnline } from '@/lib/hooks';
+import { useMyNotifications, useOnline } from '@/lib/hooks';
 import { cn, getPosition } from '@/lib/utils';
 import type { NotificationItem } from '@/lib/types';
 import { Avatar, Button, SearchInput, Spinner, toast } from '@/components/ui';
@@ -708,12 +708,25 @@ function NotificationBell() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { data } = useQuery({
-    queryKey: ['my-notifications'],
-    queryFn: () => api.get<Paginated<NotificationItem> & { meta: { unread: number } }>('/notifications', { per_page: 15 }),
-    refetchInterval: 60_000,
-  });
+  const { data } = useMyNotifications();
   const unread = (data?.meta.unread as number) ?? 0;
+
+  // Pop up what arrived since the last check (job started / completed …); the first load only sets the mark.
+  const lastSeen = useRef<number | null>(null);
+  const openRef = useRef<(n: NotificationItem) => void>(() => {});
+  useEffect(() => {
+    const items = data?.data;
+    if (!items) return;
+    const seen = lastSeen.current;
+    if (seen !== null) {
+      items
+        .filter((n) => !n.read_at && n.id > seen)
+        .slice(0, 3)
+        .reverse()
+        .forEach((n) => toast.notify(n.title ?? t('notifications.title'), n.message, () => openRef.current(n)));
+    }
+    lastSeen.current = Math.max(seen ?? 0, ...items.map((n) => n.id));
+  }, [data, t]);
 
   useEffect(() => {
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
@@ -721,10 +734,11 @@ function NotificationBell() {
     return () => document.removeEventListener('mousedown', close);
   }, []);
 
-  const markAll = async () => {
-    await api.post('/notifications/read');
-    qc.invalidateQueries({ queryKey: ['my-notifications'] });
-  };
+  const clearAll = () =>
+    api
+      .post('/notifications/clear')
+      .then(() => qc.invalidateQueries({ queryKey: ['my-notifications'] }))
+      .catch(() => toast.error(t('notifications.updateFailed')));
 
   const openItem = (n: NotificationItem) => {
     setOpen(false);
@@ -737,6 +751,7 @@ function NotificationBell() {
     else if (n.type === 'leave_decided') navigate(user?.role === 'technician' ? '/tech/me' : '/me');
     api.post('/notifications/read', { ids: [n.id] }).then(() => qc.invalidateQueries({ queryKey: ['my-notifications'] })).catch(() => toast.error(t('notifications.updateFailed')));
   };
+  openRef.current = openItem;
 
   return (
     <div className="relative" ref={ref}>
@@ -750,9 +765,9 @@ function NotificationBell() {
         <div className="absolute right-0 top-12 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lift animate-fade-in">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <p className="text-sm font-semibold">{t('notifications.title')}</p>
-            {unread > 0 && (
-              <button className="text-xs font-medium text-brand-600 hover:underline" onClick={markAll}>
-                {t('notifications.markAll')}
+            {!!data?.data.length && (
+              <button className="text-xs font-medium text-slate-500 hover:text-red-600 hover:underline" onClick={clearAll}>
+                {t('notifications.clearAll', 'Clear all')}
               </button>
             )}
           </div>

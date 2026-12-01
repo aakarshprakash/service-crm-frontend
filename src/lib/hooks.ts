@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, keepPreviousData, type QueryKey } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { api, ApiError, type Envelope, type Paginated } from './api';
-import type { Lookups, Named } from './types';
+import type { Lookups, Named, NotificationItem } from './types';
 import { toast } from '@/components/ui';
 
 /** All dropdown data for forms – cached for 5 minutes. */
@@ -20,6 +20,15 @@ export function useStaffOptions(role?: string) {
     queryKey: ['staff-options', role ?? 'all'],
     queryFn: () => api.get<Envelope<(Named & { role: string; branch_id: number | null; punch_status: string; open_jobs?: number })[]>>('/users/options', { role }).then((r) => r.data),
     staleTime: 60_000,
+  });
+}
+
+/** The signed-in user's latest notifications, shared by the bell and the dashboard's job updates strip. */
+export function useMyNotifications() {
+  return useQuery({
+    queryKey: ['my-notifications'],
+    queryFn: () => api.get<Paginated<NotificationItem> & { meta: { unread: number } }>('/notifications', { per_page: 15 }),
+    refetchInterval: 30_000,
   });
 }
 
