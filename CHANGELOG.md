@@ -25,6 +25,7 @@
 - Opening a page for the first time keeps the menu and header in place; a thin line under the header shows when the app is loading or saving.
 
 ### Fixed
+- **No more duplicate saves on a slow connection.** When a save times out or fails and the user presses Save again, the same save is resent with the same key, so the server returns the record it already stored instead of making a copy.
 - A dialog no longer moves the cursor back to its first field while you type in another.
 - **Languages:** English, हिन्दी (Hindi) and മലയാളം (Malayalam), switchable from the header, the account menu or the sign-in page; the choice is remembered per browser. Dates and "5 min ago" follow the language; money keeps ₹ Indian grouping. Translated so far: navigation, header, sign-in / password pages, dashboard, all technician screens, My HR, shared controls (tables, pagination, dialogs, search, dropdowns), statuses, payment methods and roles. Other pages fall back to English.
 - **Customer signature:** technicians can take the customer's signature on the Summary tab (finger, pen or mouse); shown on the job page and printed on the invoice. Settings → Preferences → **Require customer signature** makes it mandatory before a visit is completed.
