@@ -1110,16 +1110,17 @@ interface HardDeleteStatus { enabled: boolean; expires_at: string | null; enable
 function HardDeleteSetting() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['hard-delete-status'], queryFn: () => api.get<Envelope<HardDeleteStatus>>('/hard-delete').then((r) => r.data) });
-  const [asking, setAsking] = useState(false);
+  // What the admin asked for, fixed when the switch is flipped: never worked out again from a status that may have changed meanwhile.
+  const [want, setWant] = useState<boolean | null>(null);
   const [password, setPassword] = useState('');
   const on = !!q.data?.enabled;
-  const m = useApiMutation(() => api.put<Envelope<HardDeleteStatus>>('/hard-delete', { enabled: !on, password }), {
+  const close = () => { setWant(null); setPassword(''); };
+  const m = useApiMutation(() => api.put<Envelope<HardDeleteStatus>>('/hard-delete', { enabled: want, password }), {
     toastValidation: false,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['hard-delete-status'] });
       qc.invalidateQueries({ queryKey: ['lookups'] });
-      setAsking(false);
-      setPassword('');
+      close();
     },
   });
   const hours = q.data?.hours ?? 24;
@@ -1137,20 +1138,19 @@ function HardDeleteSetting() {
               : `Off. When switched on it stays on for ${hours} hours, then switches itself off.`}
           </p>
         </div>
-        <Button variant={on ? 'secondary' : 'danger'} className="shrink-0" disabled={q.isLoading} onClick={() => setAsking(true)}>
-          {on ? 'Switch off' : 'Switch on'}
-        </Button>
+        {/* A switch like the other settings: a "Switch off" button was read as "it is off" and clicked to turn it on. */}
+        <Toggle checked={on} disabled={q.isLoading} label="Allow permanent delete" onChange={(v) => setWant(v)} />
       </div>
       <Modal
-        open={asking}
-        onClose={() => setAsking(false)}
-        title={on ? 'Switch off permanent delete?' : 'Switch on permanent delete?'}
-        description={on ? 'Enter your password to switch it off now.' : `Deleted entries can’t be brought back. It stays on for ${hours} hours.`}
+        open={want !== null}
+        onClose={close}
+        title={want ? 'Switch on permanent delete?' : 'Switch off permanent delete?'}
+        description={want ? `Deleted entries can’t be brought back. It stays on for ${hours} hours.` : 'The “Delete permanently” buttons will disappear for everyone until an admin switches it on again.'}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setAsking(false)}>Go back</Button>
-            <Button variant={on ? 'primary' : 'danger'} loading={m.isPending} disabled={!password} onClick={() => m.mutate(undefined)}>
-              {on ? 'Switch off' : 'Switch on'}
+            <Button variant="secondary" onClick={close}>Go back</Button>
+            <Button variant={want ? 'danger' : 'primary'} loading={m.isPending} disabled={!password} onClick={() => m.mutate(undefined)}>
+              {want ? 'Switch on' : 'Switch off'}
             </Button>
           </>
         }
