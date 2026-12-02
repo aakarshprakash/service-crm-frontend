@@ -496,8 +496,8 @@ function EstimatesCard({ job, canCreate }: { job: Job; canCreate: boolean }) {
 /** Money first: what's still owed is the line people look for. */
 function ChargesCard({ job, canBill }: { job: Job; canBill: boolean }) {
   const inv = job.invoice;
-  // The technician closed a visit without charges: the office can still bill the job.
-  const billable = canBill && !inv && job.status !== 'cancelled' && !!job.visits?.some((v) => v.status !== 'in_progress' && v.status !== 'cancelled');
+  // The office can bill a job in any status, cancelled too (e.g. a site inspection that went no further). One bill per job.
+  const billable = canBill && !inv;
   return (
     <Card title="Charges & invoice" actions={inv && <StatusBadge status={inv.payment_status} />}>
       {inv ? (
@@ -540,7 +540,7 @@ function ChargesCard({ job, canBill }: { job: Job; canBill: boolean }) {
   );
 }
 
-/** The technician closed the job without charges: the office bills it on the same screen as a counter bill. */
+/** The office bills the job on the same screen as a counter bill, whatever its status. */
 function AddInvoice({ job }: { job: Job }) {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
