@@ -95,6 +95,7 @@ export default function JobsPage() {
     filters.priority && { key: 'priority', text: `Priority: ${label(filters.priority)}` },
     filters.service_location_id && { key: 'service_location_id', text: `Location: ${filters.service_location_id === 'none' ? 'No location' : named(lookups?.service_locations, filters.service_location_id)}` },
     filters.complaint_type_id && { key: 'complaint_type_id', text: `Complaint: ${named(lookups?.complaint_types, filters.complaint_type_id)}` },
+    filters.brand_id && { key: 'brand_id', text: `Brand: ${named(lookups?.brands, filters.brand_id)}` },
     filters.call_type && { key: 'call_type', text: `Call type: ${label(filters.call_type)}` },
     filters.warranty && { key: 'warranty', text: filters.warranty === 'under' ? 'Under warranty' : 'Out of warranty' },
     filters.branch_id && { key: 'branch_id', text: `Branch: ${named(lookups?.branches, filters.branch_id)}` },
@@ -265,6 +266,16 @@ export default function JobsPage() {
                   {lookups?.complaint_types.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Brand">
+                <Select value={filters.brand_id ?? ''} onChange={(e) => setFilter('brand_id', e.target.value)} aria-label="Brand">
+                  <option value="">All brands</option>
+                  {lookups?.brands.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
                     </option>
                   ))}
                 </Select>
