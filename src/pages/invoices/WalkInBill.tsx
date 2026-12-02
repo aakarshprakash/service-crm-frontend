@@ -8,7 +8,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { useLookups } from "@/lib/hooks";
 import { toMajor, toMinor } from "@/lib/format";
 import { INDIAN_STATES } from "@/lib/india";
-import type { Customer, InventoryItem, Invoice } from "@/lib/types";
+import type { Customer, InventoryItem, Invoice, Job } from "@/lib/types";
 import {
   Avatar,
   Button,
@@ -46,17 +46,20 @@ const blankService = (): BillLine => ({
   gst_rate: null,
 });
 
-/** Counter bill for a walk-in customer: services and/or parts sold from branch stock, paid at the counter. */
-export default function WalkInBill() {
+/**
+ * Counter bill for a walk-in customer: services and/or parts sold from branch stock, paid at the counter.
+ * With a job: the same screen bills that job (the technician closed it without charges) for the job's customer.
+ */
+export default function WalkInBill({ job, onDone }: { job?: Job; onDone?: () => void } = {}) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { data: lookups } = useLookups();
   const billing = lookups?.billing;
 
-  const [customer, setCustomer] = useState<Customer | null>(null);
+  const [customer, setCustomer] = useState<Customer | null>(job?.customer ?? null);
   const [newCustomer, setNewCustomer] = useState(blankCustomer);
   const [branchId, setBranchId] = useState(
-    user?.branch_id ? String(user.branch_id) : "",
+    job?.branch_id ? String(job.branch_id) : user?.branch_id ? String(user.branch_id) : "",
   );
   const [lines, setLines] = useState<BillLine[]>([blankService()]);
   const [picking, setPicking] = useState(false);
@@ -65,7 +68,8 @@ export default function WalkInBill() {
   // Null: follow Settings until someone chooses.
   const [gstChoice, setGstChoice] = useState<boolean | null>(null);
   const [inclusiveChoice, setInclusiveChoice] = useState<boolean | null>(null);
-  const [method, setMethod] = useState("cash");
+  // A job's bill is usually made after the visit, when nobody has paid the office yet.
+  const [method, setMethod] = useState(job ? "credit" : "cash");
   const [paid, setPaid] = useState<string | null>(null); // null = follow the bill total
   const [reference, setReference] = useState("");
   const [showUpi, setShowUpi] = useState(false);
@@ -73,8 +77,9 @@ export default function WalkInBill() {
   const [saving, setSaving] = useState(false);
 
   const gstRegistered = !!billing?.gst_registered;
-  const isGst = gstChoice ?? billing?.walkin_bills !== "non_gst";
-  const inclusive = inclusiveChoice ?? billing?.walkin_prices !== "before_gst";
+  // A job's bill starts from Settings → GST for job bills, a counter bill from the walk-in settings.
+  const isGst = gstChoice ?? (job ? billing?.job_bills : billing?.walkin_bills) !== "non_gst";
+  const inclusive = inclusiveChoice ?? (job ? billing?.job_prices : billing?.walkin_prices) !== "before_gst";
   const mode =
     !gstRegistered || !isGst ? "none" : inclusive ? "inclusive" : "exclusive";
 
@@ -128,14 +133,16 @@ export default function WalkInBill() {
     setError(null);
     try {
       const res = await api.post<Envelope<Invoice> & { message?: string }>(
-        "/walk-in-bills",
+        job ? `/jobs/${job.id}/invoice` : "/walk-in-bills",
         {
-          customer_id: customer?.id ?? null,
-          customer: customer
-            ? null
-            : Object.fromEntries(
-                Object.entries(newCustomer).map(([k, v]) => [k, v.trim() || null]),
-              ),
+          ...(!job && {
+            customer_id: customer?.id ?? null,
+            customer: customer
+              ? null
+              : Object.fromEntries(
+                  Object.entries(newCustomer).map(([k, v]) => [k, v.trim() || null]),
+                ),
+          }),
           branch_id: branchId ? Number(branchId) : null,
           items: lines.map((l) => ({
             type: l.type,
@@ -155,7 +162,8 @@ export default function WalkInBill() {
         },
       );
       toast.success(res.message ?? "Bill created.");
-      navigate(`/invoices/${res.data.id}`);
+      if (onDone) onDone();
+      else navigate(`/invoices/${res.data.id}`);
     } catch (err) {
       const apiErr =
         err instanceof ApiError
@@ -189,25 +197,27 @@ export default function WalkInBill() {
 
   return (
     <form onSubmit={submit}>
-      <PageHeader
-        back={
-          <Link
-            to="/invoices?source=walk_in"
-            className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700"
-          >
-            <ArrowLeft className="h-4 w-4" /> Invoices
-          </Link>
-        }
-        title="New invoice"
-        description="Bill a customer at the counter for a repair or parts sold. Parts are taken out of the branch’s stock."
-      />
+      {!job && (
+        <PageHeader
+          back={
+            <Link
+              to="/invoices?source=walk_in"
+              className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700"
+            >
+              <ArrowLeft className="h-4 w-4" /> Invoices
+            </Link>
+          }
+          title="New invoice"
+          description="Bill a customer at the counter for a repair or parts sold. Parts are taken out of the branch’s stock."
+        />
+      )}
 
       {/* Laid out like the bill it makes: who it is for, the lines across the page, then the totals and payment. */}
       <div className="space-y-6">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
           <CustomerCard
             customer={customer}
-            onCustomer={setCustomer}
+            onCustomer={job ? undefined : setCustomer}
             draft={newCustomer}
             onDraft={setNewCustomer}
             errorOf={f}
@@ -379,7 +389,7 @@ export default function WalkInBill() {
         open={showUpi}
         onClose={() => setShowUpi(false)}
         amount={paidMinor}
-        note="Walk-in bill"
+        note={job ? `Job ${job.crm_call_id}` : "Walk-in bill"}
         branchId={branchId ? Number(branchId) : user?.branch_id}
       />
     </form>
@@ -432,7 +442,8 @@ function CustomerCard({
   errorOf,
 }: {
   customer: Customer | null;
-  onCustomer: (c: Customer | null) => void;
+  /** Left out when the customer is fixed (a job's bill). */
+  onCustomer?: (c: Customer | null) => void;
   draft: CustomerDraft;
   onDraft: (d: CustomerDraft) => void;
   errorOf: (field: string) => string | undefined;
@@ -465,9 +476,11 @@ function CustomerCard({
                 .join(" · ")}
             </p>
           </div>
-          <Button size="sm" variant="ghost" onClick={() => onCustomer(null)}>
-            Change
-          </Button>
+          {onCustomer && (
+            <Button size="sm" variant="ghost" onClick={() => onCustomer(null)}>
+              Change
+            </Button>
+          )}
         </div>
       </Card>
     );
@@ -504,7 +517,7 @@ function CustomerCard({
                 <button
                   type="button"
                   key={c.id}
-                  onClick={() => onCustomer(c)}
+                  onClick={() => onCustomer?.(c)}
                   className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50"
                 >
                   <Avatar name={c.name} />

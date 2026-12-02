@@ -309,6 +309,47 @@ export function PartPendingDialog({ job, onClose }: { job: Job; onClose: () => v
   );
 }
 
+/** A completed job is locked. Editing it means reopening it first, confirmed with the user's own password. */
+export function ReopenDialog({ job, onClose }: { job: Job; onClose: () => void }) {
+  const [status, setStatus] = useState<'part_pending' | 'pending'>('part_pending');
+  const [note, setNote] = useState('');
+  const [password, setPassword] = useState('');
+  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/reopen`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['job-quick-counts']], onSuccess: onClose });
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Edit a completed job?"
+      description="This job is completed. To change it, reopen it. The change is recorded in the job's activity."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Go back
+          </Button>
+          <Button loading={m.isPending} disabled={!note.trim() || !password} onClick={() => m.mutate({ status, note: note.trim(), password })}>
+            Reopen job
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Reopen as" error={fieldError(m.error, 'status')}>
+          <Select value={status} onChange={(e) => setStatus(e.target.value as 'part_pending' | 'pending')}>
+            <option value="part_pending">Part pending – waiting for a part</option>
+            <option value="pending">Pending – needs another visit</option>
+          </Select>
+        </Field>
+        <Field label={status === 'part_pending' ? 'Which part is needed?' : 'Why is it being reopened?'} required error={fieldError(m.error, 'note')}>
+          <Textarea autoFocus rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder={status === 'part_pending' ? 'e.g. Compressor 1.5 ton, ordered from the dealer' : 'e.g. Customer says the unit is still not cooling'} />
+        </Field>
+        <Field label="Your password" required hint="To confirm it's you." error={fieldError(m.error, 'password')}>
+          <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
 export function RescheduleDialog({ job, open, onClose }: { job: Job; open: boolean; onClose: () => void }) {
   const [when, setWhen] = useState(toLocalInput(job.scheduled_at));
   const [reason, setReason] = useState('');

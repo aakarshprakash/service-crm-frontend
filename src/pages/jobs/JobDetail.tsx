@@ -1,14 +1,14 @@
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, CornerDownRight, Download, FileText, MessageSquareWarning, Pencil, Printer, Repeat2, XCircle } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, CheckCircle2, CornerDownRight, Download, FileText, MessageSquareWarning, Pencil, Plus, Printer, Repeat2, XCircle } from 'lucide-react';
 import { api, download, imageObjectUrl, type Envelope, type Paginated } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useLookups } from '@/lib/hooks';
 import { date, dateTime, duration, label, money, qty } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { Estimate, Job, Visit } from '@/lib/types';
-import { Badge, Button, Card, Field, Input, PageHeader, QueryState, Textarea, toast } from '@/components/ui';
+import { Badge, Button, Card, Field, Input, Modal, PageHeader, QueryState, Textarea, toast } from '@/components/ui';
 import { MethodLabel, PriorityBadge, StatusBadge, Stars, WarrantyBadge, isFeedbackCollected } from '@/components/domain';
 import { CustomerLocationCard } from '@/components/CustomerLocation';
 import { RichTextView } from '@/components/RichText';
@@ -18,7 +18,7 @@ import { EstimateStatusBadge } from '@/pages/estimates/estimateParts';
 import { JobSparesCard } from '@/pages/spares/JobSparesCard';
 import { JobStatusPanel, type JobDialog } from './JobStatusPanel';
 import {
-  AssignDialog, CancelDialog, EditJobDialog, FollowUpDialog, PartPendingDialog, RejectCancelDialog, RejectResumeDialog, RescheduleDialog, SetModelDialog,
+  AssignDialog, CancelDialog, EditJobDialog, FollowUpDialog, PartPendingDialog, RejectCancelDialog, RejectResumeDialog, ReopenDialog, RescheduleDialog, SetModelDialog,
 } from './jobDialogs';
 
 function Row({ k, v, strong }: { k: string; v: ReactNode; strong?: boolean }) {
@@ -47,6 +47,9 @@ function usePrintJobCard(jobId: number | undefined) {
   };
   return { print, printing };
 }
+
+// The bill screen only loads when someone opens Add invoice.
+const WalkInBill = lazy(() => import('@/pages/invoices/WalkInBill'));
 
 const isClosed = (job: Job) => job.status === 'completed' || job.status === 'cancelled';
 
@@ -104,6 +107,11 @@ export default function JobDetail() {
             actions={
               <>
                 {editable && <EditButton onClick={() => setDialog('edit')} />}
+                {can('jobs.manage') && job.status === 'completed' && (
+                  <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setDialog('reopen')}>
+                    Edit job
+                  </Button>
+                )}
                 {can('jobs.manage') && (
                   <Hint text="Creates a new job linked to this one, copying the customer, product, complaint and technician. Use it for a revisit or a repeat complaint.">
                     <Button variant="secondary" icon={<Repeat2 className="h-4 w-4" />} onClick={() => setDialog('followup')}>
@@ -153,7 +161,7 @@ export default function JobDetail() {
             </div>
 
             <div className="min-w-0 space-y-6">
-              <ChargesCard job={job} />
+              <ChargesCard job={job} canBill={can('invoices.create_for_job')} />
               {can('estimates.view') && <EstimatesCard job={job} canCreate={can('estimates.manage')} />}
               {can('spares.view') && <JobSparesCard ticket={job.crm_call_id} />}
               <JobInfoCard job={job} />
@@ -168,6 +176,7 @@ export default function JobDetail() {
           <AssignDialog job={job} open={dialog === 'assign'} onClose={close} />
           <RescheduleDialog job={job} open={dialog === 'reschedule'} onClose={close} />
           {dialog === 'part' && <PartPendingDialog job={job} onClose={close} />}
+          {dialog === 'reopen' && <ReopenDialog job={job} onClose={close} />}
           {dialog === 'cancel' && <CancelDialog job={job} onClose={close} />}
           {dialog === 'approve-cancel' && <CancelDialog job={job} approving onClose={close} />}
           {dialog === 'reject-cancel' && <RejectCancelDialog job={job} onClose={close} />}
@@ -484,8 +493,10 @@ function EstimatesCard({ job, canCreate }: { job: Job; canCreate: boolean }) {
 }
 
 /** Money first: what's still owed is the line people look for. */
-function ChargesCard({ job }: { job: Job }) {
+function ChargesCard({ job, canBill }: { job: Job; canBill: boolean }) {
   const inv = job.invoice;
+  // The technician closed a visit without charges: the office can still bill the job.
+  const billable = canBill && !inv && job.status !== 'cancelled' && !!job.visits?.some((v) => v.status !== 'in_progress' && v.status !== 'cancelled');
   return (
     <Card title="Charges & invoice" actions={inv && <StatusBadge status={inv.payment_status} />}>
       {inv ? (
@@ -517,11 +528,36 @@ function ChargesCard({ job }: { job: Job }) {
           </Link>
         </div>
       ) : (
-        <p className="text-sm text-slate-500">
-          {isClosed(job) ? 'No charges were billed for this job.' : 'No charges yet. An invoice is made automatically when a visit is closed with charges.'}
-        </p>
+        <>
+          <p className="text-sm text-slate-500">
+            {isClosed(job) ? 'No charges were billed for this job.' : 'No charges yet. An invoice is made automatically when a visit is closed with charges.'}
+          </p>
+          {billable && <AddInvoice job={job} />}
+        </>
       )}
     </Card>
+  );
+}
+
+/** The technician closed the job without charges: the office bills it on the same screen as a counter bill. */
+function AddInvoice({ job }: { job: Job }) {
+  const [open, setOpen] = useState(false);
+  const qc = useQueryClient();
+  const done = () => {
+    setOpen(false);
+    [['job', String(job.id)], ['jobs'], ['invoices']].forEach((queryKey) => qc.invalidateQueries({ queryKey }));
+  };
+  return (
+    <>
+      <Button className="mt-4 w-full" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>
+        Add invoice
+      </Button>
+      <Modal open={open} onClose={() => setOpen(false)} size="2xl" title={`Invoice for job ${job.crm_call_id}`} description={`Billed to ${job.customer?.name ?? 'the job’s customer'}. Add the services and parts, then save.`}>
+        <Suspense fallback={<p className="py-10 text-center text-sm text-slate-500">Loading…</p>}>
+          <WalkInBill job={job} onDone={done} />
+        </Suspense>
+      </Modal>
+    </>
   );
 }
 
