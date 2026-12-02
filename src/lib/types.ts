@@ -349,7 +349,10 @@ export interface Invoice {
 
 export interface Job {
   id: number;
+  /** The company's own job number, e.g. AJ26120251. */
   crm_call_id: string;
+  /** The brand's complaint number, if any. Searchable; never the job number. */
+  external_call_id?: string | null;
   customer_id: number;
   customer_product_id: number | null;
   branch_id: number | null;
@@ -492,7 +495,7 @@ export interface Lookups {
   };
   /** Permanent delete of test entries is switched on right now (Settings → Preferences). */
   hard_delete?: boolean;
-  tech_app?: { show_leave: boolean };
+  tech_app?: { show_leave: boolean; gst_bills?: boolean };
 }
 
 export interface JobAgeSettings {

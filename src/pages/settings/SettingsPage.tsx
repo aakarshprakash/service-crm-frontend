@@ -61,7 +61,7 @@ interface SettingsData {
       resume_needs_approval?: boolean; auto_close_visits_at?: string | null; tech_hide_closed_after_days?: number;
       tech_keep_until_feedback?: boolean;
     };
-    tech_app?: { show_leave?: boolean };
+    tech_app?: { show_leave?: boolean; gst_bills?: boolean };
   };
   plan: { name: string; price: number; billing_cycle: string; max_users: number; max_technicians: number } | null;
   /** What each running counter gives next. */
@@ -956,6 +956,12 @@ function Preferences({ data }: { data: SettingsData }) {
           desc="Shows leave balances and the Apply button on the app’s Me tab. Off hides them; leave can still be recorded from the web."
           checked={s.tech_app?.show_leave ?? false}
           onChange={(v) => setS({ ...s, tech_app: { ...s.tech_app, show_leave: v } })}
+        />
+        <SettingRow
+          title="Technicians can make GST bills"
+          desc="On: when closing a visit, the technician chooses a GST or non-GST bill. Off: the choice is hidden and every bill a technician makes is non-GST. The office can still change a bill to GST from the job’s invoice."
+          checked={s.tech_app?.gst_bills ?? true}
+          onChange={(v) => setS({ ...s, tech_app: { ...s.tech_app, gst_bills: v } })}
         />
       </SettingGroup>
 

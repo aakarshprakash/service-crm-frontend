@@ -171,7 +171,7 @@ export default function JobsPage() {
         )}
         {/* Search, sort and the two menus everything else lives in */}
         <div className="flex flex-col gap-2 px-3 pt-3 sm:flex-row sm:items-center">
-          <SearchInput value={filters.search ?? ''} onChange={(v) => setFilter('search', v)} placeholder="Search CRM no. or call ID, customer CRM ID, phone, serial, model or name" className="sm:max-w-xl sm:flex-1" />
+          <SearchInput value={filters.search ?? ''} onChange={(v) => setFilter('search', v)} placeholder="Search job no., External CRM call ID, customer CRM ID, phone, serial, model or name" className="sm:max-w-xl sm:flex-1" />
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
             <Select value={filters.sort ?? ''} onChange={(e) => setFilter('sort', e.target.value)} className="!w-40" aria-label="Sort by">
               <option value="">Newest first</option>
@@ -347,6 +347,7 @@ export default function JobsPage() {
                   render: (j) => (
                     <div>
                       <p className="whitespace-nowrap font-medium text-slate-900">{j.crm_call_id}</p>
+                      {j.external_call_id && <p className="whitespace-nowrap text-xs text-slate-500">Ext. {j.external_call_id}</p>}
                       <p className="text-xs text-slate-500">
                         {dateTime(j.created_at)} ·{' '}
                         {ageColours && ageBand(j, bands) ? <span className={cn('rounded px-1.5 py-0.5 font-medium', ageBand(j, bands)!.pill)}>{j.call_age_days}d old</span> : `${j.call_age_days ?? 0}d old`}
