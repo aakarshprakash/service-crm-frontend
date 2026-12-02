@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Building2, ChevronDown, ChevronLeft, ChevronRight, HandCoins, HelpCircle, Landmark, Lock, Printer, Users } from 'lucide-react';
@@ -16,7 +16,7 @@ import { TransferDialog } from './bookDialogs';
 
 type Pair = { cash: number; bank: number };
 /** A payment on an invoice, or income received without one (income_id set, no invoice). */
-interface ReceiptLine { at: string | null; customer: string; phone: string | null; invoice_id: number | null; invoice_number: string | null; income_id: number | null; category: string | null; job: string | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number }
+interface ReceiptLine { at: string | null; customer: string; phone: string | null; invoice_id: number | null; invoice_number: string | null; income_id: number | null; category: string | null; job: string | null; job_id?: number | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number }
 interface PaymentLine { expense_id: number; category: string; description: string | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number }
 interface Group<L> { party: string; kind?: 'staff' | 'office' | 'online'; lines: L[]; cash: number; bank: number }
 interface Contra { transfer_id: number | null; particulars: string; ref: string | null; cash_in: number; bank_in: number; cash_out: number; bank_out: number }
@@ -139,8 +139,23 @@ export function CashRegister({ day, onDay }: { day: string; onDay: (d: string) =
   );
 }
 
+/** An invoice or job number in a line's detail: opens in a new tab, so the register stays where it was. */
+function NewTabLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link to={to} target="_blank" rel="noopener noreferrer" className="text-brand-700 hover:underline">
+      {children}
+    </Link>
+  );
+}
+
+/** The non-empty parts of a line's detail, separated by commas ('' when there are none). */
+function joinParts(parts: ReactNode[]): ReactNode {
+  const kept = parts.filter((p) => p !== null && p !== undefined && p !== '');
+  return kept.length ? kept.map((p, i) => <Fragment key={i}>{i > 0 && ', '}{p}</Fragment>) : '';
+}
+
 /** One line of the book. A line can sit in any of the four columns; a bank move fills one Received and one Paid. */
-interface Row { key: string; dir: 'in' | 'out' | 'move'; main: ReactNode; sub: string; method: string | null; inCash: number; inBank: number; outCash: number; outBank: number }
+interface Row { key: string; dir: 'in' | 'out' | 'move'; main: ReactNode; sub: ReactNode; method: string | null; inCash: number; inBank: number; outCash: number; outBank: number }
 /** Everything for one person or source, the way the paper book writes "From Anwar …" then "To Anwar …". */
 interface Block { key: string; name: string; note?: string; rank: number; rows: Row[]; handed?: number }
 
@@ -166,7 +181,11 @@ function toBlocks(d: Day): Block[] {
             {l.customer}
           </Link>
         ),
-        sub: [l.phone, l.invoice_number ?? l.category, l.job].filter(Boolean).join(', '),
+        sub: joinParts([
+          l.phone,
+          l.invoice_id && l.invoice_number ? <NewTabLink to={`/invoices/${l.invoice_id}`}>{l.invoice_number}</NewTabLink> : l.invoice_number ?? l.category,
+          l.job_id && l.job ? <NewTabLink to={`/jobs/${l.job_id}`}>{l.job}</NewTabLink> : l.job,
+        ]),
         method: l.book === 'bank' ? l.method : null,
         inCash: l.book === 'cash' ? l.amount : 0,
         inBank: l.book === 'bank' ? l.amount : 0,
