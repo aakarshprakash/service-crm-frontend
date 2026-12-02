@@ -98,7 +98,7 @@ export default function JobCreate() {
     product_category: '',
     priority: 'medium',
     call_type: 'crm_call',
-    crm_call_id: '',
+    external_call_id: '',
     scheduled_at: nextHour(),
     assigned_technician_id: '',
     branch_id: '',
@@ -237,7 +237,7 @@ export default function JobCreate() {
         branch_id: job.branch_id || null,
         service_location_id: job.service_location_id || null,
         auto_assign: autoAssign,
-        crm_call_id: job.crm_call_id || null,
+        external_call_id: job.external_call_id.trim() || null,
         scheduled_at: fromLocalInput(job.scheduled_at),
         ...(enquiryId ? { enquiry_id: enquiryId } : {}),
       });
@@ -533,8 +533,8 @@ export default function JobCreate() {
                         </Select>
                       </Field>
                     )}
-                    <Field label="External CRM call ID" error={f('crm_call_id')} hint="Leave blank to auto-generate.">
-                      <Input value={job.crm_call_id} onChange={(e) => set('crm_call_id', e.target.value)} maxLength={50} />
+                    <Field label="External CRM call ID" error={f('external_call_id')} hint="Optional: the brand’s complaint number. The job gets its own job number automatically.">
+                      <Input value={job.external_call_id} onChange={(e) => set('external_call_id', e.target.value)} maxLength={50} />
                     </Field>
                   </div>
                 </Card>

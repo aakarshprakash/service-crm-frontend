@@ -61,10 +61,10 @@ function loggedLine(job: Job) {
   return `${logged} ${days === 0 ? 'Opened today.' : `Open for ${days} day${days === 1 ? '' : 's'}.`}`;
 }
 
-/** The one place to correct the job: CRM call ID, unit, complaint and job details are all in the same form. */
+/** The one place to correct the job: External CRM call ID, unit, complaint and job details are all in the same form. */
 function EditButton({ onClick }: { onClick: () => void }) {
   return (
-    <Hint text="Corrects the CRM call ID, the unit, the complaint, priority, call type, location or branch, all in one form. To change the visit time or the technician, use Change, so the people involved are notified.">
+    <Hint text="Corrects the External CRM call ID, the unit, the complaint, priority, call type, location or branch, all in one form. To change the visit time or the technician, use Change, so the people involved are notified.">
       <Button icon={<Pencil className="h-4 w-4" />} onClick={onClick}>
         Edit job
       </Button>
@@ -101,6 +101,7 @@ export default function JobDetail() {
             title={
               <span className="flex flex-wrap items-center gap-3">
                 Job card {job.crm_call_id} <StatusBadge status={job.status} /> <PriorityBadge priority={job.priority} />
+                {job.external_call_id && <span className="text-sm font-normal text-slate-500">External CRM call ID {job.external_call_id}</span>}
               </span>
             }
             description={loggedLine(job)}
@@ -163,7 +164,7 @@ export default function JobDetail() {
             <div className="min-w-0 space-y-6">
               <ChargesCard job={job} canBill={can('invoices.create_for_job')} />
               {can('estimates.view') && <EstimatesCard job={job} canCreate={can('estimates.manage')} />}
-              {can('spares.view') && <JobSparesCard ticket={job.crm_call_id} />}
+              {can('spares.view') && job.external_call_id && <JobSparesCard ticket={job.external_call_id} />}
               <JobInfoCard job={job} />
               <CustomerLocationCard job={job} canManage={manage} visitLat={lastVisit?.location_lat} visitLng={lastVisit?.location_lng} />
               <FeedbackCard job={job} canMark={can('jobs.manage')} />
