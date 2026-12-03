@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Columns3, Flag, Hourglass, List, MapPinOff, MessageSquareWarning, Plus, Settings2, SlidersHorizontal, UserX, X } from 'lucide-react';
+import { CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Columns3, Flag, Hourglass, List, MapPinOff, MessageSquareWarning, PackageX, Plus, Settings2, SlidersHorizontal, UserX, X } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { useListQuery, useLookups, useStaffOptions } from '@/lib/hooks';
@@ -11,6 +11,7 @@ import { unitLabel, type Job, type JobStatus } from '@/lib/types';
 import { Button, Card, Checkbox, DataTable, EmptyState, Field, Input, PageHeader, Pagination, SearchInput, Select, Tabs } from '@/components/ui';
 import { FeedbackBadge, JOB_STATUSES, PriorityBadge, StatusBadge, WarrantyBadge, ageBand, ageBands, type AgeBand } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
+import { PART_ORDER, PartOrderBadge } from './JobPartsCard';
 
 type View = 'list' | 'board' | 'calendar';
 
@@ -53,6 +54,7 @@ const QUICK_FILTERS = [
   { value: 'aged', label: 'Old jobs', icon: Hourglass },
   { value: 'no_location', label: 'No location', icon: MapPinOff },
   { value: 'feedback_pending', label: 'Feedback pending', icon: MessageSquareWarning },
+  { value: 'part_to_order', label: 'Part not ordered', icon: PackageX },
 ] as const;
 
 export default function JobsPage() {
@@ -98,6 +100,7 @@ export default function JobsPage() {
     filters.brand_id && { key: 'brand_id', text: `Brand: ${named(lookups?.brands, filters.brand_id)}` },
     filters.call_type && { key: 'call_type', text: `Call type: ${label(filters.call_type)}` },
     filters.warranty && { key: 'warranty', text: filters.warranty === 'under' ? 'Under warranty' : 'Out of warranty' },
+    filters.part_order && { key: 'part_order', text: PART_ORDER[filters.part_order as keyof typeof PART_ORDER]?.text ?? filters.part_order },
     filters.branch_id && { key: 'branch_id', text: `Branch: ${named(lookups?.branches, filters.branch_id)}` },
     filters.from && { key: 'from', text: `Logged from ${date(filters.from)}` },
     filters.to && { key: 'to', text: `Logged to ${date(filters.to)}` },
@@ -296,6 +299,12 @@ export default function JobsPage() {
                   <option value="out">Out of warranty</option>
                 </Select>
               </Field>
+              <Field label="Part order" hint="Part pending jobs only.">
+                <Select value={filters.part_order ?? ''} onChange={(e) => setFilter('part_order', e.target.value)} aria-label="Part order">
+                  <option value="">Any</option>
+                  {Object.entries(PART_ORDER).map(([value, s]) => <option key={value} value={value}>{s.text}</option>)}
+                </Select>
+              </Field>
               {(lookups?.branches.length ?? 0) > 1 && (
                 <Field label="Branch">
                   <Select value={filters.branch_id ?? ''} onChange={(e) => setFilter('branch_id', e.target.value)} aria-label="Branch">
@@ -351,6 +360,7 @@ export default function JobsPage() {
                       <p className="text-xs text-slate-500">
                         {dateTime(j.created_at)} ·{' '}
                         {ageColours && ageBand(j, bands) ? <span className={cn('rounded px-1.5 py-0.5 font-medium', ageBand(j, bands)!.pill)}>{j.call_age_days}d old</span> : `${j.call_age_days ?? 0}d old`}
+                        <PartOrderBadge job={j} className="ml-1" />
                       </p>
                       <WarrantyBadge unit={j.customer_product} className={cn('mt-1', columns.includes('product') && 'md:hidden')} />
                     </div>
@@ -528,6 +538,7 @@ function Board({ jobs, loading, total, bands }: { jobs: Job[]; loading: boolean;
                       <span>{j.scheduled_at ? dateTime(j.scheduled_at) : ''}</span>
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1 empty:hidden">
+                      <PartOrderBadge job={j} className="text-[11px]" />
                       {ageBand(j, bands) && <span className={cn('inline-block rounded px-1.5 py-0.5 text-[11px] font-medium', ageBand(j, bands)!.pill)}>{j.call_age_days}d old</span>}
                       <WarrantyBadge unit={j.customer_product} />
                       <FeedbackBadge job={j} />

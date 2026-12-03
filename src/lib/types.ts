@@ -347,6 +347,21 @@ export interface Invoice {
   upi?: { account_id: number; name: string; vpa: string; payee_name: string; amount: number; link: string } | null;
 }
 
+/** A part ordered for a job. `status` is chosen in the Order part dialog and can be changed later. */
+export interface JobPart {
+  id: number;
+  part_name: string;
+  status: 'to_order' | 'ordered' | 'partly_received' | 'received';
+  quantity_needed: number | null;
+  quantity_ordered: number | null;
+  quantity_received: number | null;
+  ordered_on: string | null;
+  expected_on: string | null;
+  received_on: string | null;
+  supplier: string | null;
+  reference: string | null;
+}
+
 export interface Job {
   id: number;
   /** The company's own job number, e.g. AJ26120251. */
@@ -410,6 +425,12 @@ export interface Job {
   images?: JobImage[];
   voice_notes?: VoiceNote[];
   status_history?: { id: number; status: JobStatus; remarks: string | null; changed_at: string; user?: Named | null }[];
+  /** Parts the office ordered for this job (Order part). */
+  parts?: JobPart[];
+  /** Job list only: how many parts, how many still to order and how many not yet arrived. */
+  parts_count?: number;
+  parts_to_order_count?: number;
+  parts_waiting_count?: number;
   invoice?: Invoice | null;
   review?: { rating: number; comment: string | null } | null;
   parent?: { id: number; crm_call_id: string; status: JobStatus } | null;
