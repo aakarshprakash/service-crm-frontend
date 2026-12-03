@@ -65,6 +65,12 @@ export default function TechCash() {
                 <span className="text-right tabular-nums">{money(s.cash)}</span>
                 <span className="text-slate-500">{t('cash.chequesCollected')}</span>
                 <span className="text-right tabular-nums">{money(s.cheque)}</span>
+                {s.expenses > 0 && (
+                  <>
+                    <span className="text-slate-500">{t('cash.expenses')}</span>
+                    <span className="text-right tabular-nums text-red-700">− {money(s.expenses)}</span>
+                  </>
+                )}
                 <span className="border-t border-slate-100 pt-2 font-semibold">{t('cash.toHandOver')}</span>
                 <span className="border-t border-slate-100 pt-2 text-right text-lg font-bold tabular-nums">{money(s.expected_in_hand)}</span>
                 <span className="text-xs text-slate-500">{t('cash.digital')}</span>

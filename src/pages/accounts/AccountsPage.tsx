@@ -11,7 +11,10 @@ import type { CashClose, CashSummary } from '@/lib/types';
 import { Avatar, Button, Card, DataTable, EmptyState, Field, FilterBar, Input, Modal, PageHeader, Pagination, Select, SegmentTick, Tabs, Textarea, segmentFocus, segmentItem, segmentTrack } from '@/components/ui';
 import { StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
+import { DecideDialog } from '@/pages/expenses/ExpenseClaimsPage';
+import { CashExpenseList, claimTotals, type Decision } from './CashExpenses';
 import { TakeCashDialog } from './DailyDesk';
+import { RevertButton, RevertHandoverDialog } from './RevertHandover';
 
 type Tab = 'queue' | 'in_hand';
 
@@ -180,6 +183,8 @@ function Queue() {
   const list = useListQuery<Handover>('cash-closes', '/accounts/cash-close');
   // Checking a handover and taking its cash in is one step, right from the list.
   const [taking, setTaking] = useState<Handover | null>(null);
+  const [reverting, setReverting] = useState<Handover | null>(null);
+  const { can } = useAuth();
   const waitingLater = (c: Handover) => !!list.data?.data.some((o) => o.technician_id === c.technician_id && o.close_date === c.latest_close_date && o.status === 'submitted');
   const { data: techs } = useStaffOptions('technician');
   const f = list.filters;
@@ -291,25 +296,31 @@ function Queue() {
             key: 'go',
             header: '',
             hideOnMobile: true,
-            className: 'w-32 text-right',
-            render: (c) =>
-              c.status === 'submitted' ? (
-                <Button
-                  size="sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setTaking(c);
-                  }}
-                >
-                  Count &amp; take
-                </Button>
-              ) : (
-                <ChevronRight className="ml-auto h-4 w-4 text-slate-300" aria-hidden />
-              ),
+            className: 'w-56 text-right',
+            render: (c) => (
+              <span className="flex items-center justify-end gap-1">
+                {/* Only the latest: a later handover carries this one's cash. */}
+                {c.is_latest !== false && can('cash.verify') && <RevertButton onClick={() => setReverting(c)} />}
+                {c.status === 'submitted' ? (
+                  <Button
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTaking(c);
+                    }}
+                  >
+                    Count &amp; take
+                  </Button>
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-slate-300" aria-hidden />
+                )}
+              </span>
+            ),
           },
         ]}
       />
       <Pagination meta={list.data?.meta} onPage={(p) => list.setFilter('page', String(p))} />
+      {reverting && <RevertHandoverDialog close={reverting} onClose={() => setReverting(null)} />}
       {taking && (
         <TakeCashDialog
           close={taking}
@@ -460,9 +471,16 @@ function ForceClose({ onClose }: { onClose: () => void }) {
     onSuccess: onClose,
   });
   const s = summary.data;
+  const [deciding, setDeciding] = useState<Decision | null>(null);
+  // Claims paid from the cash are decided before closing; only approved ones are taken off what is expected.
+  const claims = s && !s.close ? claimTotals(s) : null;
+  const undecided = !!claims?.pending.length;
   return (
+    <>
+    {deciding && <DecideDialog claim={deciding.claim} action={deciding.action} onClose={() => setDeciding(null)} />}
     <Modal
-      open
+      // Hidden, not closed, while a claim is decided: what was typed here is kept.
+      open={!deciding}
       onClose={onClose}
       title="Close cash on behalf of a technician"
       description="Use when a technician is unavailable. The close is marked as forced in the audit trail."
@@ -471,7 +489,7 @@ function ForceClose({ onClose }: { onClose: () => void }) {
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={m.isPending} disabled={!tech || !s || !!s.close} onClick={() => m.mutate(undefined)}>
+          <Button loading={m.isPending} disabled={!tech || !s || !!s.close || undecided} title={undecided ? 'Approve or reject the pending expense claims first' : undefined} onClick={() => m.mutate(undefined)}>
             Submit close
           </Button>
         </>
@@ -502,14 +520,24 @@ function ForceClose({ onClose }: { onClose: () => void }) {
                 <span className="text-slate-500">Opening (carried)</span> <span className="text-right tabular-nums">{money(s.opening_balance)}</span>
                 <span className="text-slate-500">Cash</span> <span className="text-right tabular-nums">{money(s.cash)}</span>
                 <span className="text-slate-500">Cheques</span> <span className="text-right tabular-nums">{money(s.cheque)}</span>
+                {!!claims?.approvedTotal && (
+                  <>
+                    <span className="text-slate-500">Approved expenses paid from cash</span> <span className="text-right tabular-nums text-red-700">− {money(claims.approvedTotal)}</span>
+                  </>
+                )}
                 <span className="font-medium">Expected in hand</span>
-                <button type="button" className="text-right font-semibold tabular-nums text-brand-700 hover:underline" onClick={() => setAmount(toMajor(s.expected_in_hand) || '0')}>
-                  {money(s.expected_in_hand)}
-                </button>
+                {undecided ? (
+                  <span className="text-right text-amber-800">After the claims below are decided</span>
+                ) : (
+                  <button type="button" className="text-right font-semibold tabular-nums text-brand-700 hover:underline" onClick={() => setAmount(toMajor(s.expected_in_hand) || '0')}>
+                    {money(s.expected_in_hand)}
+                  </button>
+                )}
               </div>
             )}
           </div>
         )}
+        {s && !s.close && <CashExpenseList summary={s} closeId={null} onDecide={setDeciding} />}
         <Field label="Amount actually handed over" required error={fieldError(m.error, 'amount_confirmed')}>
           <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
         </Field>
@@ -518,5 +546,6 @@ function ForceClose({ onClose }: { onClose: () => void }) {
         </Field>
       </div>
     </Modal>
+    </>
   );
 }

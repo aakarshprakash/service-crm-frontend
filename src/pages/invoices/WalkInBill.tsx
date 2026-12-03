@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Package, PenLine, Wrench } from "lucide-react";
 import { UpiQrDialog } from "@/components/upi";
 import { api, ApiError, type Envelope, type Paginated } from "@/lib/api";
 import { useAuth } from "@/auth/AuthProvider";
 import { useLookups } from "@/lib/hooks";
-import { toMajor, toMinor } from "@/lib/format";
+import { calendarDay, money, toMajor, toMinor, today } from "@/lib/format";
 import { INDIAN_STATES } from "@/lib/india";
 import type { Customer, InventoryItem, Invoice, Job } from "@/lib/types";
 import {
@@ -47,29 +47,81 @@ const blankService = (): BillLine => ({
 });
 
 /**
+ * An existing bill's lines as the form edits them: its own items, or (a job billed from the technician's
+ * visits) each visit's service charge, the parts used as typed parts (their stock was already used on the
+ * visit), and any spare charge beyond them. A negative spare adjustment becomes extra discount.
+ */
+function linesOf(invoice: Invoice): { lines: BillLine[]; discount: number } {
+  if (invoice.items?.length) {
+    return {
+      discount: invoice.discount_amount,
+      lines: invoice.items.map((it) => ({
+        key: newLineKey(),
+        type: it.type,
+        item: it.item_id && it.item ? ({ ...it.item, gst_rate: it.item.gst_rate ?? null } as unknown as InventoryItem) : null,
+        description: it.item_id ? "" : it.description,
+        quantity: String(Number(it.quantity)),
+        unit_price: toMajor(it.unit_price) || "0",
+        gst_rate: it.gst_rate == null ? null : Number(it.gst_rate),
+      })),
+    };
+  }
+  let discount = invoice.discount_amount;
+  const lines: BillLine[] = [];
+  for (const v of invoice.job?.visits ?? []) {
+    if (v.labour_charge) {
+      lines.push({ ...blankService(), description: `Service charge${v.action_taken ? ` – ${v.action_taken.name}` : ""}`, unit_price: toMajor(v.labour_charge) });
+    }
+    let used = 0;
+    for (const u of v.inventory_usage ?? []) {
+      used += u.total_price;
+      lines.push({
+        ...blankService(),
+        type: "part",
+        description: `${u.item?.name ?? "Spare part"}${u.item?.code ? ` (${u.item.code})` : ""}`,
+        quantity: String(Number(u.quantity)),
+        unit_price: toMajor(u.unit_price) || "0",
+      });
+    }
+    const adjustment = v.spare_charge - used;
+    if (adjustment > 0) lines.push({ ...blankService(), type: "part", description: "Spare charge adjustment", unit_price: toMajor(adjustment) });
+    else if (adjustment < 0) discount -= adjustment;
+  }
+  return { lines, discount };
+}
+
+/**
  * Counter bill for a walk-in customer: services and/or parts sold from branch stock, paid at the counter.
  * With a job: the same screen bills that job (the technician closed it without charges) for the job's customer.
+ * With an invoice: edits that bill (date, lines, discount, note) while Settings → Edit invoices is on.
  */
-export default function WalkInBill({ job, onDone }: { job?: Job; onDone?: () => void } = {}) {
+export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoice?: Invoice; onDone?: () => void } = {}) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const { data: lookups } = useLookups();
   const billing = lookups?.billing;
+  const editing = !!invoice;
+  const [start] = useState(() => (invoice ? linesOf(invoice) : null));
 
-  const [customer, setCustomer] = useState<Customer | null>(job?.customer ?? null);
+  const [customer, setCustomer] = useState<Customer | null>(invoice?.customer ?? job?.customer ?? null);
   const [newCustomer, setNewCustomer] = useState(blankCustomer);
   const [branchId, setBranchId] = useState(
-    job?.branch_id ? String(job.branch_id) : user?.branch_id ? String(user.branch_id) : "",
+    invoice?.branch?.id ? String(invoice.branch.id) : job?.branch_id ? String(job.branch_id) : user?.branch_id ? String(user.branch_id) : "",
   );
-  const [lines, setLines] = useState<BillLine[]>([blankService()]);
+  const [lines, setLines] = useState<BillLine[]>(start?.lines.length ? start.lines : [blankService()]);
   const [picking, setPicking] = useState(false);
-  const [discount, setDiscount] = useState("");
-  const [notes, setNotes] = useState("");
-  // Null: follow Settings until someone chooses.
-  const [gstChoice, setGstChoice] = useState<boolean | null>(null);
-  const [inclusiveChoice, setInclusiveChoice] = useState<boolean | null>(null);
-  // A job's bill is usually made after the visit, when nobody has paid the office yet.
-  const [method, setMethod] = useState(job ? "credit" : "cash");
+  const [discount, setDiscount] = useState(start?.discount ? toMajor(start.discount) : "");
+  const [notes, setNotes] = useState(invoice?.notes ?? "");
+  const [invoiceDate, setInvoiceDate] = useState(invoice ? calendarDay(invoice.generated_at) : "");
+  // Null: follow Settings until someone chooses. An edited bill keeps its own type ("Change GST" on the bill changes it).
+  const [gstChoice, setGstChoice] = useState<boolean | null>(invoice ? !!invoice.is_gst : null);
+  const [inclusiveChoice, setInclusiveChoice] = useState<boolean | null>(invoice ? invoice.prices_include_gst !== false : null);
+  // The technician made the bill and took the money but forgot to record it: the bill goes in under their name.
+  const technician = job?.technician ?? null;
+  const [forTechnician, setForTechnician] = useState(!!technician);
+  // A job's bill is usually made after the visit, when nobody has paid the office yet; one the technician made, they were paid.
+  const [method, setMethod] = useState(job ? (technician ? "cash" : "credit") : "cash");
   const [paid, setPaid] = useState<string | null>(null); // null = follow the bill total
   const [reference, setReference] = useState("");
   const [showUpi, setShowUpi] = useState(false);
@@ -132,9 +184,33 @@ export default function WalkInBill({ job, onDone }: { job?: Job; onDone?: () => 
     setSaving(true);
     setError(null);
     try {
+      const items = lines.map((l) => ({
+        type: l.type,
+        item_id: l.item?.id ?? null,
+        description: l.description.trim() || null,
+        quantity: parseFloat(l.quantity) || 0,
+        unit_price: l.unit_price === "" ? null : toMinor(l.unit_price),
+        gst_rate: mode !== "none" ? l.gst_rate : null,
+      }));
+      if (invoice) {
+        const res = await api.put<Envelope<Invoice> & { message?: string }>(`/invoices/${invoice.id}`, {
+          invoice_date: invoiceDate,
+          branch_id: branchId ? Number(branchId) : null,
+          items,
+          discount: discountMinor || null,
+          notes: notes.trim() || null,
+        });
+        await queryClient.invalidateQueries({ queryKey: ["invoice", String(invoice.id)] });
+        queryClient.invalidateQueries({ queryKey: ["invoices"] });
+        queryClient.invalidateQueries({ queryKey: ["books"] });
+        toast.success(res.message ?? "Invoice updated.");
+        navigate(`/invoices/${invoice.id}`);
+        return;
+      }
       const res = await api.post<Envelope<Invoice> & { message?: string }>(
         job ? `/jobs/${job.id}/invoice` : "/walk-in-bills",
         {
+          ...(job && { for_technician: !!technician && forTechnician }),
           ...(!job && {
             customer_id: customer?.id ?? null,
             customer: customer
@@ -144,14 +220,7 @@ export default function WalkInBill({ job, onDone }: { job?: Job; onDone?: () => 
                 ),
           }),
           branch_id: branchId ? Number(branchId) : null,
-          items: lines.map((l) => ({
-            type: l.type,
-            item_id: l.item?.id ?? null,
-            description: l.description.trim() || null,
-            quantity: parseFloat(l.quantity) || 0,
-            unit_price: l.unit_price === "" ? null : toMinor(l.unit_price),
-            gst_rate: mode !== "none" ? l.gst_rate : null,
-          })),
+          items,
           discount: discountMinor || null,
           notes: notes.trim() || null,
           is_gst: gstRegistered ? isGst : null,
@@ -176,6 +245,8 @@ export default function WalkInBill({ job, onDone }: { job?: Job; onDone?: () => 
         "discount",
         "branch_id",
         "amount_paid",
+        "invoice_date",
+        "for_technician",
       ];
       if (
         !Object.keys(apiErr.errors).some(
@@ -197,7 +268,24 @@ export default function WalkInBill({ job, onDone }: { job?: Job; onDone?: () => 
 
   return (
     <form onSubmit={submit}>
-      {!job && (
+      {invoice ? (
+        <PageHeader
+          back={
+            <Link
+              to={`/invoices/${invoice.id}`}
+              className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700"
+            >
+              <ArrowLeft className="h-4 w-4" /> {invoice.invoice_number}
+            </Link>
+          }
+          title={`Edit invoice ${invoice.invoice_number}`}
+          description={
+            invoice.items?.length || !invoice.job_id
+              ? "Change the date, the lines, the discount or the note. The number stays the same. Parts from stock go back and are taken out again as edited."
+              : "This bill was made from the technician’s visits. Once saved it becomes the office’s bill with these lines: a later visit can’t add charges to it."
+          }
+        />
+      ) : !job && (
         <PageHeader
           back={
             <Link
@@ -217,15 +305,30 @@ export default function WalkInBill({ job, onDone }: { job?: Job; onDone?: () => 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
           <CustomerCard
             customer={customer}
-            onCustomer={job ? undefined : setCustomer}
+            onCustomer={job || editing ? undefined : setCustomer}
             draft={newCustomer}
             onDraft={setNewCustomer}
             errorOf={f}
           />
-          {(gstRegistered || branches.length > 1) && (
+          {(gstRegistered || branches.length > 1 || editing) && (
             <Card title="Bill settings">
               <div className="space-y-4">
-                {gstRegistered && (
+                {editing && (
+                  <Field
+                    label="Invoice date"
+                    required
+                    error={f("invoice_date")}
+                    hint="Reports and the books show the bill on this day. A GST bill moved to another month changes that month’s GST figures."
+                  >
+                    <Input type="date" value={invoiceDate} max={today()} onChange={(e) => setInvoiceDate(e.target.value)} />
+                  </Field>
+                )}
+                {editing && gstRegistered && (
+                  <p className="text-sm text-slate-600">
+                    {!isGst ? "Non-GST bill" : inclusive ? "GST bill, GST included in the prices" : "GST bill, GST added on top"}. Use “Change GST” on the invoice to change it.
+                  </p>
+                )}
+                {gstRegistered && !editing && (
                   <Field
                     label="Tax"
                     error={f("is_gst") ?? f("prices_include_gst")}
@@ -370,20 +473,63 @@ export default function WalkInBill({ job, onDone }: { job?: Job; onDone?: () => 
           />
         </div>
 
-        <Payment
-          method={method}
-          onMethod={setMethod}
-          paid={paid}
-          onPaid={setPaid}
-          total={total}
-          balance={balance}
-          reference={reference}
-          onReference={setReference}
-          errorOf={f}
-          onShowUpi={() => setShowUpi(true)}
-          saving={saving}
-          canSubmit={lines.length > 0 && balance >= 0}
-        />
+        {job && technician && (
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-card">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+              checked={forTechnician}
+              onChange={(e) => setForTechnician(e.target.checked)}
+            />
+            <span className="text-sm">
+              <span className="font-medium text-slate-900">Made by {technician.name}</span>
+              <span className="mt-0.5 block text-slate-500">
+                For a bill the technician forgot to make in the app. The invoice shows them as its maker, and money received here counts as cash they collected:
+                they hand it over at their next cash close. Untick when the office made the bill or took the money itself.
+              </span>
+              {f("for_technician") && <span className="mt-1 block text-xs text-red-600">{f("for_technician")}</span>}
+            </span>
+          </label>
+        )}
+
+        {invoice ? (
+          <section aria-label="Save" className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-card sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-slate-600">
+              {invoice.paid_amount > 0 ? (
+                <>
+                  Paid so far <strong className="tabular-nums">{money(invoice.paid_amount)}</strong>; still due after saving{" "}
+                  <strong className="tabular-nums">{money(Math.max(0, total - invoice.paid_amount))}</strong>.
+                  {total < invoice.paid_amount && <span className="block text-red-700">The total can’t go below what has been paid.</span>}
+                </>
+              ) : (
+                <>Nothing paid yet. Receipts aren’t changed here.</>
+              )}
+            </p>
+            <div className="flex gap-2">
+              <Button variant="secondary" onClick={() => navigate(`/invoices/${invoice.id}`)}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={saving} disabled={!lines.length || !invoiceDate || total < invoice.paid_amount}>
+                Save changes
+              </Button>
+            </div>
+          </section>
+        ) : (
+          <Payment
+            method={method}
+            onMethod={setMethod}
+            paid={paid}
+            onPaid={setPaid}
+            total={total}
+            balance={balance}
+            reference={reference}
+            onReference={setReference}
+            errorOf={f}
+            onShowUpi={() => setShowUpi(true)}
+            saving={saving}
+            canSubmit={lines.length > 0 && balance >= 0}
+          />
+        )}
       </div>
       <UpiQrDialog
         open={showUpi}

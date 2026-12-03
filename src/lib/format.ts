@@ -89,7 +89,7 @@ export function today(offsetDays = 0): string {
 }
 
 /** Calendar day (YYYY-MM-DD) of a timestamp in the tenant timezone. */
-function calendarDay(value: string | Date): string {
+export function calendarDay(value: string | Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
 }
 

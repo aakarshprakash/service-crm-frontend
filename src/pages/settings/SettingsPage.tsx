@@ -1094,10 +1094,70 @@ function Preferences({ data }: { data: SettingsData }) {
         />
       </SettingGroup>
 
+      <InvoiceEditSetting />
       <HardDeleteSetting />
 
       <SaveBar dirty={dirty} saving={m.isPending} onSave={() => m.mutate(undefined)} onDiscard={() => setS(data.settings)} />
     </div>
+  );
+}
+
+interface InvoiceEditStatus { enabled: boolean; changed_at: string | null; changed_by: string | null }
+
+/**
+ * Editing bills (date, lines, discount, note). Not part of the Save bar: switching it on or off asks for the
+ * admin's password there and then. Unlike permanent delete it stays as set until switched again.
+ */
+function InvoiceEditSetting() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['invoice-edit-status'], queryFn: () => api.get<Envelope<InvoiceEditStatus>>('/invoice-edit').then((r) => r.data) });
+  const [want, setWant] = useState<boolean | null>(null);
+  const [password, setPassword] = useState('');
+  const on = !!q.data?.enabled;
+  const close = () => { setWant(null); setPassword(''); };
+  const m = useApiMutation(() => api.put<Envelope<InvoiceEditStatus>>('/invoice-edit', { enabled: want, password }), {
+    toastValidation: false,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['invoice-edit-status'] });
+      qc.invalidateQueries({ queryKey: ['lookups'] });
+      close();
+    },
+  });
+  return (
+    <SettingGroup icon={<Pencil className="h-4 w-4" />} title="Edit invoices" desc="For correcting a bill made with a mistake. It changes your accounts, so it is protected by your password.">
+      <div className="flex items-start justify-between gap-6 py-4 first:pt-0 last:pb-0">
+        <div>
+          <p className="text-sm font-medium text-slate-900">Allow editing invoices {on && <Badge tone="amber" className="ml-1">On</Badge>}</p>
+          <p className="mt-0.5 text-sm text-slate-500">
+            While on, admins and accountants see “Edit” on every invoice: they can change its date, its lines, the discount and the note. The invoice number and the receipts stay; the total can’t go below what has been paid. Every edit is kept in the audit log.
+          </p>
+          <p className={cn('mt-1 text-xs font-medium', on ? 'text-amber-800' : 'text-slate-500')}>
+            {on
+              ? `On${q.data?.changed_by ? `, switched on by ${q.data.changed_by}` : ''}${q.data?.changed_at ? ` on ${dateTime(q.data.changed_at)}` : ''}. Switch it off when the corrections are done.`
+              : 'Off. Invoices can’t be edited.'}
+          </p>
+        </div>
+        <Toggle checked={on} disabled={q.isLoading} label="Allow editing invoices" onChange={(v) => setWant(v)} />
+      </div>
+      <Modal
+        open={want !== null}
+        onClose={close}
+        title={want ? 'Switch on editing invoices?' : 'Switch off editing invoices?'}
+        description={want ? 'Admins and accountants will be able to change any invoice until it is switched off.' : 'The “Edit” button disappears from invoices for everyone.'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={close}>Go back</Button>
+            <Button loading={m.isPending} disabled={!password} onClick={() => m.mutate(undefined)}>
+              {want ? 'Switch on' : 'Switch off'}
+            </Button>
+          </>
+        }
+      >
+        <Field label="Your password" required error={fieldError(m.error, 'password')}>
+          <Input type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && password && m.mutate(undefined)} />
+        </Field>
+      </Modal>
+    </SettingGroup>
   );
 }
 
