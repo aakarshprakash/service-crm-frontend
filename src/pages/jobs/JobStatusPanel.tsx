@@ -59,6 +59,8 @@ interface Summary {
 
 const ic = 'h-5 w-5';
 
+const REASSIGN_HINT = 'Hands the job to another technician. The new technician gets a push notification, the previous one is told it was reassigned, and the customer is sent the new technician’s details.';
+
 /** Finished jobs: how they ended. */
 function summariseClosed(job: Job): Summary {
   if (job.status === 'cancelled') {
@@ -110,7 +112,8 @@ function summariseActive(job: Job, stage: 'in_progress' | 'unassigned' | 'unsche
       ? { tone: 'you', cue: 'Your next step', icon: <CalendarClock className={ic} />, title: 'Set the visit date', detail: `${tech} is assigned, but no visit time is set yet.` }
       : { tone: 'waiting', cue: 'Waiting', icon: <CalendarClock className={ic} />, title: 'Waiting for a visit date' };
   }
-  const pendingNote = job.status === 'pending' ? 'The last visit didn’t finish the job. ' : '';
+  // A rescheduled job can be Pending without a visit yet.
+  const pendingNote = job.status === 'pending' && job.visits?.length ? 'The last visit didn’t finish the job. ' : '';
   return isOverdue(job, now)
     ? { tone: 'decide', cue: 'Visit overdue', icon: <CalendarClock className={ic} />, title: `${tech}’s visit was due ${dateTime(job.scheduled_at)}`, detail: `${pendingNote}The visit hasn’t started. Call the technician, or set a new time.` }
     : { tone: 'waiting', cue: 'Waiting for the visit', icon: <CalendarClock className={ic} />, title: `${tech} visits on ${dateTime(job.scheduled_at)}`, detail: pendingNote ? `${pendingNote}This is the next visit.` : 'The technician starts the service from their app.' };
@@ -138,6 +141,12 @@ function StageActions({ job, manage, onOpen }: { job: Job; manage: boolean; onOp
   const resume = useApiMutation(() => api.post(`/jobs/${job.id}/resume/approve`), { invalidate: [key, ['jobs']] });
   const stage = stageOf(job);
   const nobodyToDecide = <p className="text-sm font-medium text-slate-600">Waiting for an admin, coordinator or head engineer.</p>;
+  // Not while a visit runs: the server refuses to move a job mid-visit.
+  const reassignButton = manage && job.technician && stage !== 'in_progress' && (
+    <Hint text={REASSIGN_HINT}>
+      <Button variant="secondary" className="border-violet-600 bg-violet-600 text-white hover:bg-violet-700" icon={<UserCog className="h-4 w-4" />} onClick={() => onOpen('assign')}>Reassign</Button>
+    </Hint>
+  );
 
   if (stage === 'completed') {
     return job.invoice ? (
@@ -157,6 +166,7 @@ function StageActions({ job, manage, onOpen }: { job: Job; manage: boolean; onOp
   if (stage === 'resume') {
     return can('jobs.approve_resume') ? (
       <>
+        {reassignButton}
         <Button variant="secondary" onClick={() => onOpen('reject-resume')}>Not yet</Button>
         <Button loading={resume.isPending} onClick={() => resume.mutate(undefined)}>Approve to resume</Button>
       </>
@@ -166,6 +176,7 @@ function StageActions({ job, manage, onOpen }: { job: Job; manage: boolean; onOp
   if (stage === 'part_pending') {
     return (
       <>
+        {reassignButton}
         <Button variant="ghost" onClick={() => onOpen('part')}>Change note</Button>
         <Hint text="The part has arrived. The job goes back to waiting for a visit and the technician is notified.">
           <Button icon={<PackageCheck className="h-4 w-4" />} loading={received.isPending} onClick={() => received.mutate(undefined)}>Part received</Button>
@@ -180,6 +191,7 @@ function StageActions({ job, manage, onOpen }: { job: Job; manage: boolean; onOp
   );
   return (
     <>
+      {reassignButton}
       {partButton}
       {stage === 'unassigned' && (
         <Hint text="Picks the technician for this job. They get a push notification and the customer is sent their name and phone number.">
@@ -383,7 +395,7 @@ export function JobStatusPanel({ job, manage, onOpen }: { job: Job; manage: bool
         <Fact
           label="Technician"
           action={editable && job.technician && (
-            <ChangeLink hint="Hands the job to another technician. The new technician gets a push notification, the previous one is told it was reassigned, and the customer is sent the new technician’s details." onClick={() => onOpen('assign')}>
+            <ChangeLink hint={REASSIGN_HINT} onClick={() => onOpen('assign')}>
               Change
             </ChangeLink>
           )}
