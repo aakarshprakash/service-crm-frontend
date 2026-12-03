@@ -247,6 +247,7 @@ export function AssignDialog({ job, open, onClose }: { job: Job; open: boolean; 
   const [when, setWhen] = useState(toLocalInput(job.scheduled_at));
   const m = useApiMutation((body: object) => api.patch(`/jobs/${job.id}/assign`, body), { invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
   const auto = useApiMutation(() => api.post(`/jobs/${job.id}/auto-assign`), { invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const unassign = useApiMutation(() => api.post(`/jobs/${job.id}/unassign`), { invalidate: [['job', String(job.id)], ['jobs'], ['job-quick-counts']], onSuccess: onClose });
   return (
     <Modal
       open={open}
@@ -258,6 +259,13 @@ export function AssignDialog({ job, open, onClose }: { job: Job; open: boolean; 
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
+          {job.technician && job.status !== 'in_progress' && (
+            <Hint text="Takes the job back without giving it to anyone else. The technician is notified; the customer isn’t messaged.">
+              <Button variant="danger" loading={unassign.isPending} onClick={() => unassign.mutate(undefined)}>
+                Unassign
+              </Button>
+            </Hint>
+          )}
           <Hint text="Picks the technician linked to this job’s service location (or its branch, if it has no location) who has the fewest open jobs.">
             <Button variant="secondary" loading={auto.isPending} onClick={() => auto.mutate(undefined)}>
               Auto-assign
