@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { api } from '@/lib/api';
-import { fieldError, useApiMutation } from '@/lib/hooks';
-import { date, money } from '@/lib/format';
+import { fieldError, useApiMutation, useLookups } from '@/lib/hooks';
+import { date, money, toMajor, toMinor, today } from '@/lib/format';
 import type { ExpenseClaim, ExpenseMethod } from '@/lib/types';
-import { Button, Field, Modal, Select, Textarea } from '@/components/ui';
+import { Button, Field, Input, Modal, Select, Textarea } from '@/components/ui';
 
 export const METHODS: [ExpenseMethod, string][] = [['cash', 'Cash'], ['upi', 'UPI'], ['bank_transfer', 'Bank transfer'], ['cheque', 'Cheque']];
 
@@ -131,6 +131,77 @@ export function ApproveGroupDialog({ claims, onClose }: { claims: ExpenseClaim[]
           <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
         </Field>
         {problem && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{problem} Nothing was approved.</p>}
+      </div>
+    </Modal>
+  );
+}
+
+/** Correct a claim that is still waiting: wrong amount, category, or the wrong "paid from". */
+export function EditClaimDialog({ claim, onClose }: { claim: ExpenseClaim; onClose: () => void }) {
+  const { data: lookups } = useLookups();
+  const [form, setForm] = useState({
+    expense_category_id: String(claim.expense_category_id),
+    amount: toMajor(claim.amount),
+    claim_date: claim.claim_date,
+    paid_from: claim.paid_from,
+    description: claim.description ?? '',
+  });
+  const set = (k: keyof typeof form, v: string) => setForm((s) => ({ ...s, [k]: v }));
+  const m = useApiMutation(
+    () => api.patch(`/expense-claims/${claim.id}`, { ...form, expense_category_id: Number(form.expense_category_id), amount: toMinor(form.amount), description: form.description.trim() || null }),
+    { invalidate: CLAIM_KEYS, toastValidation: false, onSuccess: onClose },
+  );
+  const e = (n: string) => fieldError(m.error, n);
+  const categories = lookups?.expense_categories ?? [];
+  // Keep a deactivated category selectable when editing an old claim.
+  const showOld = claim.category && !categories.some((c) => c.id === claim.category!.id);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Edit expense claim"
+      description={claim.user?.name}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button loading={m.isPending} onClick={() => m.mutate(undefined)}>
+            Save changes
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Date" required error={e('claim_date')}>
+          <Input type="date" value={form.claim_date} max={today()} onChange={(ev) => set('claim_date', ev.target.value)} />
+        </Field>
+        <Field label="Amount" required error={e('amount')}>
+          <Input inputMode="decimal" value={form.amount} onChange={(ev) => set('amount', ev.target.value.replace(/[^\d.]/g, ''))} />
+        </Field>
+        <Field label="Category" required error={e('expense_category_id')}>
+          <Select value={form.expense_category_id} onChange={(ev) => set('expense_category_id', ev.target.value)}>
+            {showOld && <option value={claim.category!.id}>{claim.category!.name}</option>}
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Paid from" required error={e('paid_from')}>
+          <Select value={form.paid_from} onChange={(ev) => set('paid_from', ev.target.value)}>
+            {(!claim.user?.role || claim.user.role === 'technician') && <option value="cash_in_hand">Collected cash</option>}
+            <option value="own_money">Own money (reimburse)</option>
+          </Select>
+        </Field>
+        <Field label="Description" className="sm:col-span-2" error={e('description') ?? e('claim')}>
+          <Textarea rows={2} value={form.description} maxLength={500} onChange={(ev) => set('description', ev.target.value)} />
+        </Field>
+        {claim.cash_close_id && (
+          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 sm:col-span-2">This claim is part of a submitted cash close. Changing the amount or “paid from” also changes the cash the technician must hand over.</p>
+        )}
       </div>
     </Modal>
   );
