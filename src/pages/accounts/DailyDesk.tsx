@@ -7,9 +7,10 @@ import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation } from '@/lib/hooks';
 import { date, money, toMajor, toMinor, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { CashClose, ExpenseClaim } from '@/lib/types';
+import type { CashClose, CashSummary, ExpenseClaim } from '@/lib/types';
 import { Avatar, Button, Field, Input, Modal, Textarea } from '@/components/ui';
 import { DecideDialog } from '@/pages/expenses/ExpenseClaimsPage';
+import { CashExpenseList, claimTotals, type Decision } from './CashExpenses';
 
 const SHOWN = 5;
 
@@ -172,7 +173,15 @@ type Destination = 'office' | 'bank' | 'keep';
  * Checking a handover and taking the cash in, in one go: count what the technician hands over, then say
  * where it went (the office drawer or the bank). Before, these were two steps on two screens.
  */
-export function TakeCashDialog({ close, later, onClose }: { close: CashClose; later?: Later | null; onClose: () => void }) {
+export function TakeCashDialog({ close: given, later, onClose }: { close: CashClose; later?: Later | null; onClose: () => void }) {
+  // The claims taken off this handover. Rejecting one here changes the amount, so the fresh close wins over the one passed in.
+  const day = given.close_date.slice(0, 10);
+  const summary = useQuery({
+    queryKey: ['cash-summary', String(given.technician_id), day],
+    queryFn: () => api.get<Envelope<CashSummary>>('/accounts/cash-summary', { technician_id: given.technician_id, date: day }).then((r) => r.data),
+  });
+  const close: CashClose = { ...given, ...(summary.data?.close?.id === given.id ? summary.data.close : null) };
+  const [deciding, setDeciding] = useState<Decision | null>(null);
   const [counted, setCounted] = useState(toMajor(close.amount_confirmed) || '0');
   const [remarks, setRemarks] = useState('');
   // A later day is still waiting: its handover carries this day's cash, so the cash is taken in with that one.
@@ -192,22 +201,33 @@ export function TakeCashDialog({ close, later, onClose }: { close: CashClose; la
       }
       return { message: dest === 'office' ? `Checked. ${money(left)} is now in the office cash.` : `Checked. ${money(left)} recorded as paid into the bank.` };
     },
-    { invalidate: [['cash-closes'], ['cash-overview'], ['cash-close', String(close.id)], ['books']], toastValidation: false, onSuccess: onClose },
+    { invalidate: [['cash-closes'], ['cash-overview'], ['cash-close', String(close.id)], ['cash-summary'], ['books']], toastValidation: false, onSuccess: onClose },
   );
   const needsRef = dest === 'bank' && !reference.trim();
+  // The cash is taken in only once every claim paid from it is decided (the server refuses before that).
+  const claims = summary.data ? claimTotals(summary.data) : null;
+  const undecided = !!claims?.pending.length;
+  const spent = claims ? claims.approvedTotal : close.total_expenses;
 
   return (
+    <>
+    {deciding && <DecideDialog claim={deciding.claim} action={deciding.action} onClose={() => setDeciding(null)} />}
     <Modal
-      open
+      open={!deciding}
       onClose={onClose}
       title={`Cash from ${close.technician?.name ?? 'technician'}`}
-      description={`${date(close.close_date)} · should hand over ${money(close.expected_in_hand)}`}
+      description={undecided ? `${date(close.close_date)} · expense claims to decide first` : `${date(close.close_date)} · should hand over ${money(close.expected_in_hand)}`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={m.isPending} disabled={needsRef || (diff !== 0 && !remarks.trim())} onClick={() => m.mutate(undefined)}>
+          <Button
+            loading={m.isPending}
+            disabled={undecided || needsRef || (diff !== 0 && !remarks.trim())}
+            title={undecided ? 'Approve or reject the pending expense claims first' : undefined}
+            onClick={() => m.mutate(undefined)}
+          >
             {dest === 'keep' ? 'Save the count' : 'Save and take the cash'}
           </Button>
         </>
@@ -219,23 +239,28 @@ export function TakeCashDialog({ close, later, onClose }: { close: CashClose; la
           <dd className="text-right tabular-nums">{money(close.opening_balance)}</dd>
           <dt className="text-slate-500">Cash and cheques collected</dt>
           <dd className="text-right tabular-nums">{money(close.total_cash_collected + close.total_cheque_collected)}</dd>
-          {!!close.total_expenses && (
+          {!!spent && (
             <>
-              <dt className="text-slate-500">Spent from it (expense claims)</dt>
-              <dd className="text-right tabular-nums text-red-700">− {money(close.total_expenses)}</dd>
+              <dt className="text-slate-500">Spent from it (approved claims)</dt>
+              <dd className="text-right tabular-nums text-red-700">− {money(spent)}</dd>
             </>
           )}
           <dt className="font-medium text-slate-900">Should hand over</dt>
-          <dd className="text-right font-semibold tabular-nums text-slate-900">{money(close.expected_in_hand)}</dd>
+          {undecided ? (
+            <dd className="text-right text-amber-800">After the claims below are decided</dd>
+          ) : (
+            <dd className="text-right font-semibold tabular-nums text-slate-900">{money(close.expected_in_hand)}</dd>
+          )}
           <dt className="text-slate-500">Technician says</dt>
           <dd className="text-right tabular-nums">{money(close.amount_confirmed)}</dd>
         </dl>
         {close.technician_remarks && <p className="text-sm text-slate-600">Technician’s note: “{close.technician_remarks}”</p>}
+        {summary.data && <CashExpenseList summary={summary.data} closeId={close.id} onDecide={setDeciding} />}
 
         <Field label="How much did you count?" required error={fieldError(m.error, 'amount_verified')}>
           <Input inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value.replace(/[^\d.]/g, ''))} autoFocus className="h-11 text-lg tabular-nums" />
         </Field>
-        {diff !== 0 && (
+        {diff !== 0 && !undecided && (
           <>
             <p className={cn('rounded-lg p-3 text-sm', diff < 0 ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900')}>
               <strong>
@@ -300,5 +325,6 @@ export function TakeCashDialog({ close, later, onClose }: { close: CashClose; la
         {fieldError(m.error, 'cash_close') && <p className="text-sm text-red-700">{fieldError(m.error, 'cash_close')}</p>}
       </div>
     </Modal>
+    </>
   );
 }

@@ -232,7 +232,7 @@ function ApproveGroupDialog({ claims, onClose }: { claims: ExpenseClaim[]; onClo
   const total = claims.reduce((a, c) => a + c.amount, 0);
   const m = useApiMutation(
     () => api.post('/expense-claims/approve-group', { ids: claims.map((c) => c.id), payment_method: ownMoney.length ? method : undefined, note: note || undefined }),
-    { invalidate: [['expense-claims'], ['expenses'], ['books']], toastValidation: false, onSuccess: onClose },
+    { invalidate: [['expense-claims'], ['expenses'], ['books'], ['cash-summary']], toastValidation: false, onSuccess: onClose },
   );
   const problem = fieldError(m.error, 'claim') ?? fieldError(m.error, 'ids');
   return (
@@ -288,14 +288,18 @@ function ApproveGroupDialog({ claims, onClose }: { claims: ExpenseClaim[]; onClo
   );
 }
 
-export function DecideDialog({ claim, action, onClose }: { claim: ExpenseClaim; action: 'approve' | 'reject'; onClose: () => void }) {
+/** What the approve / reject dialog needs to know about a claim. */
+export type ClaimToDecide = Pick<ExpenseClaim, 'id' | 'claim_date' | 'amount' | 'paid_from' | 'description' | 'receipt_url' | 'cash_close_id' | 'user' | 'category'>;
+
+export function DecideDialog({ claim, action, onClose }: { claim: ClaimToDecide; action: 'approve' | 'reject'; onClose: () => void }) {
   const [method, setMethod] = useState<ExpenseMethod>('cash');
   const [note, setNote] = useState('');
   const approve = action === 'approve';
   const m = useApiMutation(
     () =>
       api.post(`/expense-claims/${claim.id}/${action}`, approve ? { payment_method: claim.paid_from === 'own_money' ? method : undefined, note: note || undefined } : { note }),
-    { invalidate: [['expense-claims'], ['expenses'], ['books']], toastValidation: false, onSuccess: onClose },
+    // A decision also changes the cash the technician has to hand over, so the cash screens reload too.
+    { invalidate: [['expense-claims'], ['expenses'], ['books'], ['cash-summary'], ['cash-closes'], ['cash-close'], ['cash-overview']], toastValidation: false, onSuccess: onClose },
   );
   return (
     <Modal
@@ -322,7 +326,7 @@ export function DecideDialog({ claim, action, onClose }: { claim: ExpenseClaim; 
         )}
         {claim.description && <p className="text-sm text-slate-700">“{claim.description}”</p>}
         {approve && claim.paid_from === 'cash_in_hand' && (
-          <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Paid from the cash the technician collected. It is recorded as a cash expense and was already deducted from their cash close.</p>
+          <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Paid from the cash the technician collected. It is recorded as a cash expense and {claim.cash_close_id ? 'was already deducted from their cash close' : 'is deducted from the cash they hand over'}.</p>
         )}
         {approve && claim.paid_from === 'own_money' && (
           <Field label="Reimbursed by" required error={fieldError(m.error, 'payment_method')}>

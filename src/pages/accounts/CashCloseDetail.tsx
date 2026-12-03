@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
+import { useAuth } from '@/auth/AuthProvider';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, HandCoins, Landmark } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
@@ -10,6 +11,7 @@ import { Button, Card, DataTable, Field, Input, Modal, PageHeader, QueryState, S
 import { MethodLabel, StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
 import { TakeCashDialog } from './DailyDesk';
+import { RevertButton, RevertHandoverDialog } from './RevertHandover';
 
 /** The close, and whether it is the technician's latest (cash is taken in against the latest one). */
 type Close = CashClose & { is_latest?: boolean; latest_close_date?: string | null; latest_waiting?: boolean };
@@ -17,7 +19,9 @@ type Close = CashClose & { is_latest?: boolean; latest_close_date?: string | nul
 export default function CashCloseDetail() {
   const { id } = useParams();
   const q = useQuery({ queryKey: ['cash-close', id], queryFn: () => api.get<Envelope<{ close: Close; payments: CashSummary['payments'] }>>(`/accounts/cash-close/${id}`).then((r) => r.data) });
-  const [dialog, setDialog] = useState<'take' | 'deposit' | null>(null);
+  const [dialog, setDialog] = useState<'take' | 'deposit' | 'revert' | null>(null);
+  const { can } = useAuth();
+  const navigate = useNavigate();
   const c = q.data?.close;
   const techMismatch = c && c.amount_confirmed !== c.expected_in_hand;
 
@@ -45,6 +49,11 @@ export default function CashCloseDetail() {
                     <Button icon={<HandCoins className="h-4 w-4" />} onClick={() => setDialog('take')}>
                       Count &amp; take cash
                     </Button>
+                  </Hint>
+                )}
+                {c.is_latest !== false && can('cash.verify') && (
+                  <Hint text="Undo this handover if it was made by mistake: the day goes back to not closed and is closed again.">
+                    <RevertButton size="md" onClick={() => setDialog('revert')} />
                   </Hint>
                 )}
                 {c.status === 'verified' && c.closing_balance > 0 && c.is_latest !== false && (
@@ -94,8 +103,30 @@ export default function CashCloseDetail() {
                   empty={<p className="px-5 py-6 text-sm text-slate-500">No collections in this close (carry-forward only).</p>}
                   columns={[
                     { key: 'time', header: 'Time', render: (p) => dateTime(p.paid_at) },
-                    { key: 'receipt', header: 'Receipt', render: (p) => p.receipt_number },
-                    { key: 'cust', header: 'Customer / call', hideOnMobile: true, render: (p) => `${p.customer ?? ''} · ${p.call_id ?? ''}` },
+                    {
+                      key: 'receipt',
+                      header: 'Receipt',
+                      render: (p) => (
+                        <>
+                          <NewTab to={p.invoice_id ? `/invoices/${p.invoice_id}` : null} title={p.invoice_number ? `Open invoice ${p.invoice_number}` : undefined}>
+                            {p.receipt_number}
+                          </NewTab>
+                          {p.invoice_number && <span className="block text-xs text-slate-500">{p.invoice_number}</span>}
+                        </>
+                      ),
+                    },
+                    {
+                      key: 'cust',
+                      header: 'Customer / call',
+                      hideOnMobile: true,
+                      render: (p) => (
+                        <>
+                          <NewTab to={p.customer_id ? `/customers/${p.customer_id}` : null}>{p.customer}</NewTab>
+                          {p.customer && p.call_id && ' · '}
+                          <NewTab to={p.job_id ? `/jobs/${p.job_id}` : null}>{p.call_id}</NewTab>
+                        </>
+                      ),
+                    },
                     { key: 'method', header: 'Method', render: (p) => <MethodLabel method={p.method} /> },
                     { key: 'ref', header: 'Ref.', hideOnMobile: true, render: (p) => p.reference_no ?? '—' },
                     { key: 'amt', header: 'Amount', render: (p) => money(p.amount), className: 'text-right tabular-nums', headerClassName: 'text-right' },
@@ -122,9 +153,21 @@ export default function CashCloseDetail() {
             <TakeCashDialog close={c} later={c.is_latest === false && c.latest_close_date ? { date: c.latest_close_date, waiting: !!c.latest_waiting } : null} onClose={() => setDialog(null)} />
           )}
           {dialog === 'deposit' && <DepositDialog close={c} onClose={() => setDialog(null)} />}
+          {dialog === 'revert' && <RevertHandoverDialog close={c} onClose={() => setDialog(null)} onDone={() => navigate('/accounts/cash-close', { replace: true })} />}
         </>
       )}
     </QueryState>
+  );
+}
+
+/** A link that opens in a new tab, so the handover being checked stays open; plain text when there is nowhere to go. */
+function NewTab({ to, title, children }: { to: string | null; title?: string; children: React.ReactNode }) {
+  if (!children) return null;
+  if (!to) return <>{children}</>;
+  return (
+    <Link to={to} target="_blank" rel="noopener noreferrer" title={title} className="text-brand-700 hover:underline">
+      {children}
+    </Link>
   );
 }
 

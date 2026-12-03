@@ -214,7 +214,7 @@ export interface InvoiceItem {
   /** The line's own GST rate on a counter bill; null: the part's rate, else Settings → GST. */
   gst_rate?: number | null;
   total: number;
-  item?: { id: number; code: string; name: string; unit_of_measure: string } | null;
+  item?: { id: number; code: string; name: string; unit_of_measure: string; unit_price?: number; gst_rate?: number | string | null } | null;
 }
 
 export interface GstLine {
@@ -495,6 +495,8 @@ export interface Lookups {
   };
   /** Permanent delete of test entries is switched on right now (Settings → Preferences). */
   hard_delete?: boolean;
+  /** Bills can be edited right now (Settings → Preferences → Edit invoices). */
+  invoice_edit?: boolean;
   tech_app?: { show_leave: boolean; gst_bills?: boolean };
 }
 
@@ -787,6 +789,18 @@ export interface CashSummary {
   cheque: number;
   digital: number;
   credit: number;
+  /** Claims paid from the collected cash and not rejected (pending ones included): already taken off expected_in_hand. */
+  expenses: number;
+  expense_claims: {
+    id: number;
+    claim_date: string;
+    amount: number;
+    status: 'pending' | 'approved';
+    category: string | null;
+    call_id: string | null;
+    description: string | null;
+    receipt_url?: string | null;
+  }[];
   expected_in_hand: number;
   pending_dates: string[];
   payments: {
@@ -796,8 +810,11 @@ export interface CashSummary {
     amount: number;
     reference_no: string | null;
     paid_at: string;
+    invoice_id?: number | null;
     invoice_number: string | null;
+    job_id?: number | null;
     call_id: string | null;
+    customer_id?: number | null;
     customer: string | null;
   }[];
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Copy, Download, HandCoins, QrCode, ReceiptText, Send } from 'lucide-react';
+import { ArrowLeft, Copy, Download, HandCoins, Pencil, QrCode, ReceiptText, Send } from 'lucide-react';
 import { UpiQrDialog } from '@/components/upi';
 import { api, download, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
@@ -47,11 +47,18 @@ export default function InvoiceDetail() {
             description={
               inv.source === 'walk_in'
                 ? `Walk-in bill · ${date(inv.generated_at)}${inv.creator ? ` · billed by ${inv.creator.name}` : ''}${inv.branch ? ` · ${inv.branch.name}` : ''}`
-                : `Generated ${date(inv.generated_at)} · Job ${inv.job?.crm_call_id}`
+                : `Generated ${date(inv.generated_at)} · Job ${inv.job?.crm_call_id}${inv.creator ? ` · made by ${inv.creator.name}` : ''}`
             }
             actions={
               <>
                 {inv.source === 'walk_in' && <HardDeleteButton type="invoice" id={inv.id} label="Delete bill" onDeleted={() => navigate('/invoices', { replace: true })} />}
+                {lookups?.invoice_edit && can('invoices.edit') && (
+                  <Hint text="Change the date, lines, discount or note of this bill. Switched on by an admin in Settings → Preferences.">
+                    <Button variant="secondary" icon={<Pencil className="h-4 w-4" />} onClick={() => navigate(`/invoices/${inv.id}/edit`)}>
+                      Edit
+                    </Button>
+                  </Hint>
+                )}
                 {can('invoices.change_bill_type') && (inv.is_gst || lookups?.billing.gst_registered) && (
                   <Hint text="Make this a GST bill (with GST included in the prices, or added on top), or a non-GST bill. You see the new total before anything changes.">
                     <Button variant="secondary" icon={<ReceiptText className="h-4 w-4" />} onClick={() => setChangingType(true)}>
@@ -112,7 +119,8 @@ export default function InvoiceDetail() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {inv.job?.visits?.map((v) => (
+                    {/* A bill with its own lines (made or edited by the office) doesn't take the visits' charges. */}
+                    {!inv.items?.length && inv.job?.visits?.map((v) => (
                       <VisitRows key={v.id} v={v} />
                     ))}
                     {inv.items?.map((it) => (

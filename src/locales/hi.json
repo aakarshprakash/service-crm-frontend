@@ -361,6 +361,7 @@
     "carried": "पिछला बकाया",
     "cashCollected": "वसूला गया कैश",
     "chequesCollected": "वसूले गए चेक",
+    "expenses": "नकद से किए गए खर्च",
     "toHandOver": "जमा करना है",
     "digital": "UPI / बैंक (जमा नहीं करना)",
     "credit": "उधार दिया",

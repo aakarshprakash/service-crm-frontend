@@ -23,6 +23,7 @@ const CustomerDetail = lazy(() => import('@/pages/customers/CustomerDetail'));
 const InvoicesPage = lazy(() => import('@/pages/invoices/InvoicesPage'));
 const InvoiceDetail = lazy(() => import('@/pages/invoices/InvoiceDetail'));
 const WalkInBill = lazy(() => import('@/pages/invoices/WalkInBill'));
+const InvoiceEdit = lazy(() => import('@/pages/invoices/InvoiceEdit'));
 const EstimatesPage = lazy(() => import('@/pages/estimates/EstimatesPage'));
 const EstimateForm = lazy(() => import('@/pages/estimates/EstimateForm'));
 const EstimateDetail = lazy(() => import('@/pages/estimates/EstimateDetail'));
@@ -175,6 +176,7 @@ export default function App() {
               <Route path="/customers/:id" element={<Office ability="customers.view"><CustomerDetail /></Office>} />
               <Route path="/invoices" element={<Office ability="invoices.view"><InvoicesPage /></Office>} />
               <Route path="/invoices/walk-in/new" element={<Office ability="billing.walkin"><WalkInBill /></Office>} />
+              <Route path="/invoices/:id/edit" element={<Office ability="invoices.edit"><InvoiceEdit /></Office>} />
               <Route path="/invoices/:id" element={<RequireAuth ability="invoices.view"><InvoiceDetail /></RequireAuth>} />
               <Route path="/estimates" element={<Office ability="estimates.view"><EstimatesPage /></Office>} />
               <Route path="/estimates/new" element={<Office ability="estimates.manage"><EstimateForm /></Office>} />

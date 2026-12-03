@@ -367,6 +367,7 @@
     "carried": "Carried forward",
     "cashCollected": "Cash collected",
     "chequesCollected": "Cheques collected",
+    "expenses": "Expenses paid from cash",
     "toHandOver": "To hand over",
     "digital": "UPI / bank (no hand-over)",
     "credit": "Given on credit",
