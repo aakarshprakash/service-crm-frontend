@@ -11,12 +11,22 @@ import type { CashClose, CashSummary } from '@/lib/types';
 import { Avatar, Button, Card, DataTable, EmptyState, Field, FilterBar, Input, Modal, PageHeader, Pagination, Select, SegmentTick, Tabs, Textarea, segmentFocus, segmentItem, segmentTrack } from '@/components/ui';
 import { StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
-import { DecideDialog } from '@/pages/expenses/ExpenseClaimsPage';
+import { DecideDialog } from '@/pages/expenses/claimDialogs';
+import { ClaimsPanel } from '@/pages/expenses/ClaimsPanel';
 import { CashExpenseList, claimTotals, type Decision } from './CashExpenses';
 import { TakeCashDialog } from './DailyDesk';
 import { RevertButton, RevertHandoverDialog } from './RevertHandover';
 
-type Tab = 'queue' | 'in_hand';
+type Tab = 'queue' | 'in_hand' | 'expenses';
+
+/** Technicians' claims still waiting for a decision: what is spent from their cash is part of what they hand over. */
+function useWaitingClaims(enabled: boolean) {
+  return useQuery({
+    queryKey: ['expense-claims', { status: 'pending', role: 'technician', per_page: '1' }],
+    queryFn: () => api.get<{ meta: { totals?: { pending: { count: number; amount: number } } } }>('/expense-claims', { status: 'pending', role: 'technician', per_page: 1 }).then((r) => r.meta.totals?.pending),
+    enabled,
+  });
+}
 
 interface Overview {
   technicians: { technician: { id: number; name: string; branch: string | null }; cash_in_hand: number; last_close: { id: number; close_date: string; status: string } | null }[];
@@ -54,10 +64,13 @@ function useOverview() {
 
 export default function AccountsPage() {
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') as Tab) || 'queue';
-  const { is } = useAuth();
+  const { is, can } = useAuth();
+  const claimsAllowed = can('expenses.manage');
+  const requested = (params.get('tab') as Tab) || 'queue';
+  const tab = requested === 'expenses' && !claimsAllowed ? 'queue' : requested;
   const [forceClose, setForceClose] = useState(false);
   const overview = useOverview();
+  const waiting = useWaitingClaims(claimsAllowed);
 
   return (
     <>
@@ -74,7 +87,7 @@ export default function AccountsPage() {
           )
         }
       />
-      <Position data={overview.data} loading={overview.isLoading} onGo={(next) => setParams(next)} />
+      <Position data={overview.data} loading={overview.isLoading} claims={claimsAllowed ? waiting.data ?? { count: 0, amount: 0 } : null} onGo={(next) => setParams(next)} />
       <Tabs
         className="mb-4"
         value={tab}
@@ -82,60 +95,96 @@ export default function AccountsPage() {
         tabs={[
           { value: 'queue', label: 'Handovers to check', count: overview.data?.pending_verification || undefined },
           { value: 'in_hand', label: 'Cash still with technicians' },
+          ...(claimsAllowed ? [{ value: 'expenses' as const, label: 'Technician expenses', count: waiting.data?.count || undefined }] : []),
         ]}
       />
-      {tab === 'queue' ? <Queue /> : <InHand data={overview.data} loading={overview.isLoading} />}
+      {tab === 'queue' && <Queue />}
+      {tab === 'in_hand' && <InHand data={overview.data} loading={overview.isLoading} />}
+      {tab === 'expenses' && <ClaimsPanel technicians />}
       {forceClose && <ForceClose onClose={() => setForceClose(false)} />}
     </>
   );
 }
 
-/** The three things an accountant opens this page to find out, each a shortcut to the list that answers it. */
-function Position({ data, loading, onGo }: { data: Overview | undefined; loading: boolean; onGo: (params: Record<string, string>) => void }) {
+/** What an accountant opens this page to find out, each a shortcut to the list that answers it. */
+function Position({ data, loading, claims, onGo }: { data: Overview | undefined; loading: boolean; claims: { count: number; amount: number } | null; onGo: (params: Record<string, string>) => void }) {
   const holders = data?.technicians.filter((t) => t.cash_in_hand > 0) ?? [];
   const total = holders.reduce((a, t) => a + t.cash_in_hand, 0);
   const overdue = data?.technicians.filter(isOverdue) ?? [];
   const pending = data?.pending_verification ?? 0;
 
   return (
-    <section aria-label="Cash position" className="mb-6 grid overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card sm:grid-cols-[1.4fr_1fr_1fr] sm:divide-x divide-y sm:divide-y-0 divide-slate-100">
-      <PositionCell onClick={() => onGo({ tab: 'in_hand' })} loading={loading}>
-        <p className="text-sm text-slate-500">Still with technicians</p>
-        <p className="mt-1 text-[32px] font-bold leading-none tracking-tight tabular-nums text-navy-900">{money(total)}</p>
-        <p className="mt-2 text-sm text-slate-500">
-          {holders.length === 0 ? 'Everything has been handed over.' : `Held by ${holders.length} of ${data?.technicians.length ?? 0} technicians`}
-        </p>
-      </PositionCell>
-      <PositionCell onClick={() => onGo({ status: 'submitted' })} loading={loading}>
-        <p className="text-sm text-slate-500">Waiting for you to check</p>
-        <p className={cn('mt-1 text-2xl font-bold tabular-nums', pending ? 'text-brand-700' : 'text-slate-400')}>{pending}</p>
-        <p className="mt-2 text-sm text-slate-500">{pending ? (pending === 1 ? 'handover to count and verify' : 'handovers to count and verify') : 'You’re up to date.'}</p>
-      </PositionCell>
-      <PositionCell onClick={() => onGo({ tab: 'in_hand' })} loading={loading}>
-        <p className="text-sm text-slate-500">Not handed over for {OVERDUE_DAYS}+ days</p>
-        <p className={cn('mt-1 text-2xl font-bold tabular-nums', overdue.length ? 'text-amber-700' : 'text-slate-400')}>{overdue.length}</p>
-        <p className="mt-2 truncate text-sm text-slate-500">{overdue.length ? overdue.map((t) => t.technician.name.split(' ')[0]).join(', ') : 'Everyone is handing over on time.'}</p>
-      </PositionCell>
+    <section
+      aria-label="Cash position"
+      className={cn(
+        'mb-4 grid divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card',
+        // Four boxes need the wide screen to sit in one row; below that they stack like the three do on a phone.
+        claims ? 'lg:grid-cols-[1.3fr_1fr_1fr_1fr] lg:divide-x lg:divide-y-0' : 'sm:grid-cols-[1.3fr_1fr_1fr] sm:divide-x sm:divide-y-0',
+      )}
+    >
+      <PositionCell
+        onClick={() => onGo({ tab: 'in_hand' })}
+        loading={loading}
+        label="Still with technicians"
+        value={money(total)}
+        valueClass="text-navy-900"
+        caption={holders.length === 0 ? 'All handed over' : `${holders.length} of ${data?.technicians.length ?? 0} technicians`}
+      />
+      <PositionCell
+        onClick={() => onGo({ status: 'submitted' })}
+        loading={loading}
+        label="Handovers to check"
+        value={pending}
+        valueClass={pending ? 'text-brand-700' : 'text-slate-400'}
+        caption={pending ? 'to count and verify' : 'You’re up to date'}
+      />
+      <PositionCell
+        onClick={() => onGo({ tab: 'in_hand' })}
+        loading={loading}
+        label={`Not handed over for ${OVERDUE_DAYS}+ days`}
+        value={overdue.length}
+        valueClass={overdue.length ? 'text-amber-700' : 'text-slate-400'}
+        caption={overdue.length ? overdue.map((t) => t.technician.name.split(' ')[0]).join(', ') : 'Everyone on time'}
+      />
+      {claims && (
+        <PositionCell
+          onClick={() => onGo({ tab: 'expenses' })}
+          loading={loading}
+          label="Expenses to decide"
+          value={claims.count}
+          valueClass={claims.count ? 'text-amber-700' : 'text-slate-400'}
+          caption={claims.count ? `${money(claims.amount)} claimed` : 'None waiting'}
+        />
+      )}
     </section>
   );
 }
 
-function PositionCell({ children, onClick, loading }: { children: ReactNode; onClick: () => void; loading: boolean }) {
+/** One figure in the strip: a label, then the number with a short caption beside it, kept to two lines. */
+function PositionCell({ onClick, loading, label, value, valueClass, caption }: { onClick: () => void; loading: boolean; label: string; value: ReactNode; valueClass: string; caption: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="group relative block w-full px-5 py-4 text-left sm:py-5 transition-colors hover:bg-slate-50/80 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
+      className="group relative block w-full min-w-0 px-4 py-3 pr-9 text-left transition-colors hover:bg-slate-50/80 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
     >
       {loading ? (
         <div className="space-y-2">
-          <div className="h-4 w-32 animate-pulse rounded bg-slate-100" />
-          <div className="h-8 w-40 animate-pulse rounded bg-slate-100" />
+          <div className="h-3.5 w-28 animate-pulse rounded bg-slate-100" />
+          <div className="h-6 w-36 animate-pulse rounded bg-slate-100" />
         </div>
       ) : (
-        children
+        <>
+          <span className="block truncate text-xs font-medium text-slate-500">{label}</span>
+          <span className="mt-0.5 flex min-w-0 items-baseline gap-2">
+            <span className={cn('shrink-0 text-2xl font-bold leading-tight tracking-tight tabular-nums', valueClass)}>{value}</span>
+            <span className="truncate text-xs text-slate-500" title={caption}>
+              {caption}
+            </span>
+          </span>
+        </>
       )}
-      <ChevronRight className="absolute right-4 top-5 h-4 w-4 text-slate-300 transition-colors group-hover:text-slate-500" aria-hidden />
+      <ChevronRight className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300 transition-colors group-hover:text-slate-500" aria-hidden />
     </button>
   );
 }
@@ -216,8 +265,14 @@ function Queue() {
             </option>
           ))}
         </Select>
-        <Input type="date" value={f.from ?? ''} onChange={(e) => list.setFilter('from', e.target.value)} className="sm:w-40" aria-label="From" />
-        <Input type="date" value={f.to ?? ''} onChange={(e) => list.setFilter('to', e.target.value)} className="sm:w-40" aria-label="To" />
+        <label className="flex items-center gap-2 text-sm text-slate-500">
+          From
+          <Input type="date" value={f.from ?? ''} max={f.to || undefined} onChange={(e) => list.setFilter('from', e.target.value)} className="sm:w-40" />
+        </label>
+        <label className="flex items-center gap-2 text-sm text-slate-500">
+          To
+          <Input type="date" value={f.to ?? ''} min={f.from || undefined} onChange={(e) => list.setFilter('to', e.target.value)} className="sm:w-40" />
+        </label>
         <label className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" className="rounded border-slate-300 text-brand-700" checked={f.discrepancy === '1'} onChange={(e) => list.setFilter('discrepancy', e.target.checked ? '1' : '')} />
           Short or extra only

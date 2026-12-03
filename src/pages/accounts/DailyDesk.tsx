@@ -9,7 +9,7 @@ import { date, money, toMajor, toMinor, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { CashClose, CashSummary, ExpenseClaim } from '@/lib/types';
 import { Avatar, Button, Field, Input, Modal, Textarea } from '@/components/ui';
-import { DecideDialog } from '@/pages/expenses/ExpenseClaimsPage';
+import { DecideDialog } from '@/pages/expenses/claimDialogs';
 import { CashExpenseList, claimTotals, type Decision } from './CashExpenses';
 
 const SHOWN = 5;

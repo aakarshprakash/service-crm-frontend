@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import type { CashSummary } from '@/lib/types';
 import { Button } from '@/components/ui';
 import { StatusBadge } from '@/components/domain';
-import type { ClaimToDecide } from '@/pages/expenses/ExpenseClaimsPage';
+import type { ClaimToDecide } from '@/pages/expenses/claimDialogs';
 
 export interface Decision {
   claim: ClaimToDecide;
