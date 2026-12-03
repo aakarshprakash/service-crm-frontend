@@ -492,7 +492,9 @@ function SpareTab({ visit }: { visit: Visit }) {
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<InventoryItem | null>(null);
   const [quantity, setQuantity] = useState('1');
+  const [price, setPrice] = useState('');
   const [removing, setRemoving] = useState<number | null>(null);
+  const isCommon = picked?.type === 'common';
   const items = useQuery({
     queryKey: ['spare-search', search],
     queryFn: () => api.get<Paginated<InventoryItem>>('/inventory/items', { search, active: 1, per_page: 8, branch_id: user?.branch_id ?? undefined }),
@@ -501,16 +503,18 @@ function SpareTab({ visit }: { visit: Visit }) {
   const availability = useQuery({
     queryKey: ['availability', picked?.code],
     queryFn: () => api.get<Envelope<{ branches: { branch_id: number; branch: string; quantity: number }[] }>>(`/inventory/items/${encodeURIComponent(picked!.code)}/availability`).then((r) => r.data.branches),
-    enabled: !!picked,
+    enabled: !!picked && !isCommon,
   });
   const mine = availability.data?.find((b) => b.branch_id === user?.branch_id);
-  const add = useApiMutation(() => api.post(`/visits/${visit.id}/spares`, { item_id: picked!.id, quantity }), {
+  const unitPrice = toMinor(price) || picked?.unit_price || 0;
+  const add = useApiMutation(() => api.post(`/visits/${visit.id}/spares`, { item_id: picked!.id, quantity, unit_price: unitPrice }), {
     toastValidation: true,
     success: t('job.partAdded'),
     onSuccess: () => {
       setPicked(null);
       setSearch('');
       setQuantity('1');
+      setPrice('');
       qc.invalidateQueries({ queryKey: ['visit', visit.id] });
     },
   });
@@ -536,14 +540,18 @@ function SpareTab({ visit }: { visit: Visit }) {
               <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                 {items.data?.data.map((i) => (
                   <li key={i.id}>
-                    <button className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-slate-50" onClick={() => setPicked(i)}>
+                    <button className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-slate-50" onClick={() => { setPicked(i); setPrice(toMajor(i.unit_price)); }}>
                       <span>
                         <span className="block text-sm font-medium">{i.name}</span>
                         <span className="font-mono text-xs text-slate-500">{i.code}</span>
                       </span>
                       <span className="text-right text-xs">
                         <span className="block text-slate-700">{money(i.unit_price)}/{i.unit_of_measure}</span>
-                        <span className={Number(i.stock_total ?? 0) > 0 ? 'text-emerald-700' : 'text-red-600'}>{t('job.inMyBranch', { qty: qty(i.stock_total ?? 0) })}</span>
+                        {i.type === 'common' ? (
+                          <span className="text-emerald-700">{t('job.noStockNeeded')}</span>
+                        ) : (
+                          <span className={Number(i.stock_total ?? 0) > 0 ? 'text-emerald-700' : 'text-red-600'}>{t('job.inMyBranch', { qty: qty(i.stock_total ?? 0) })}</span>
+                        )}
                       </span>
                     </button>
                   </li>
@@ -558,40 +566,52 @@ function SpareTab({ visit }: { visit: Visit }) {
               <div>
                 <p className="font-medium">{picked.name}</p>
                 <p className="text-xs text-slate-500">
-                  {picked.code} · {label(picked.type)} · {money(picked.unit_price)}/{picked.unit_of_measure}
+                  {picked.code} · {label(picked.type)}
                 </p>
               </div>
               <button className="text-xs text-brand-600" onClick={() => setPicked(null)}>
                 {t('action.change')}
               </button>
             </div>
-            <div className="rounded-lg bg-slate-50 p-2 text-xs">
-              <p className="font-medium text-slate-700">{t('job.availability')}</p>
-              {availability.isLoading ? (
-                <Spinner className="h-4 w-4" />
-              ) : (
-                availability.data?.map((b) => (
-                  <p key={b.branch_id} className={cn('flex justify-between', b.branch_id === user?.branch_id && 'font-semibold')}>
-                    <span>{b.branch}</span>
-                    <span className={b.quantity > 0 ? 'text-emerald-700' : 'text-red-600'}>
-                      {qty(b.quantity)} {picked.unit_of_measure}
-                    </span>
-                  </p>
-                ))
-              )}
+            {isCommon ? (
+              <div className="rounded-lg bg-emerald-50 p-2 text-xs font-medium text-emerald-700">{t('job.noStockNeeded')}</div>
+            ) : (
+              <div className="rounded-lg bg-slate-50 p-2 text-xs">
+                <p className="font-medium text-slate-700">{t('job.availability')}</p>
+                {availability.isLoading ? (
+                  <Spinner className="h-4 w-4" />
+                ) : (
+                  availability.data?.map((b) => (
+                    <p key={b.branch_id} className={cn('flex justify-between', b.branch_id === user?.branch_id && 'font-semibold')}>
+                      <span>{b.branch}</span>
+                      <span className={b.quantity > 0 ? 'text-emerald-700' : 'text-red-600'}>
+                        {qty(b.quantity)} {picked.unit_of_measure}
+                      </span>
+                    </p>
+                  ))
+                )}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <p className="mb-1 text-xs font-medium text-slate-600">{t('job.price')} ({picked.unit_of_measure})</p>
+                <Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ''))} />
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-medium text-slate-600">{t('job.quantity')}</p>
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" size="md" aria-label={t('job.less')} onClick={() => setQuantity(String(Math.max(step, +(parseFloat(quantity || '0') - step).toFixed(3))))}>
+                    <Minus className="h-4 w-4" />
+                  </Button>
+                  <Input className="text-center" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value.replace(/[^\d.]/g, ''))} />
+                  <Button variant="secondary" size="md" aria-label={t('job.more')} onClick={() => setQuantity(String(+(parseFloat(quantity || '0') + step).toFixed(3)))}>
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <Button variant="secondary" size="md" aria-label={t('job.less')} onClick={() => setQuantity(String(Math.max(step, +(parseFloat(quantity || '0') - step).toFixed(3))))}>
-                <Minus className="h-4 w-4" />
-              </Button>
-              <Input className="text-center" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value.replace(/[^\d.]/g, ''))} />
-              <Button variant="secondary" size="md" aria-label={t('job.more')} onClick={() => setQuantity(String(+(parseFloat(quantity || '0') + step).toFixed(3)))}>
-                <Plus className="h-4 w-4" />
-              </Button>
-              <span className="text-sm text-slate-500">{picked.unit_of_measure}</span>
-            </div>
-            <Button className="w-full" loading={add.isPending} disabled={mine !== undefined && mine.quantity <= 0} onClick={() => add.mutate(undefined)}>
-              {t('job.addFor', { amount: money(Math.round(picked.unit_price * (parseFloat(quantity) || 0))) })}
+            <Button className="w-full" loading={add.isPending} disabled={!isCommon && mine !== undefined && mine.quantity <= 0} onClick={() => add.mutate(undefined)}>
+              {t('job.addFor', { amount: money(Math.round(unitPrice * (parseFloat(quantity) || 0))) })}
             </Button>
           </div>
         )}

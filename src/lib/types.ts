@@ -434,7 +434,7 @@ export interface InventoryItem {
   id: number;
   code: string;
   name: string;
-  type: 'spare' | 'consumable';
+  type: 'spare' | 'consumable' | 'common';
   category: string | null;
   hsn_code?: string | null;
   gst_rate?: number | string | null;
