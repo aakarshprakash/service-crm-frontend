@@ -59,7 +59,7 @@ const guides: (Guide & { pattern: string; roles?: Role[] })[] = [
     title: 'Job details',
     intro: 'Everything about one complaint: who is on it, every visit, and what was charged.',
     points: [
-      'Assign sends the technician a push notification and tells the customer who is coming. Reassigning also tells the previous technician.',
+      'Assign sends the technician a push notification and tells the customer who is coming. Reassigning also tells the previous technician. To leave a job with nobody, open Reassign and press Unassign.',
       'Reschedule moves the visit time and notifies the technician. An open job moved to another day becomes Pending.',
       'Follow-up call opens a new linked job for the same customer and product, e.g. a second visit.',
       'Cancel closes the job for good and stops any visit in progress. It can’t be undone.',
