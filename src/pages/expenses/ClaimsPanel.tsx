@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { AlertTriangle, Check, ImageIcon, X } from 'lucide-react';
+import { AlertTriangle, Check, ImageIcon, Pencil, X } from 'lucide-react';
 import { useListQuery, useLookups, useStaffOptions } from '@/lib/hooks';
 import { date, money } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { ExpenseClaim } from '@/lib/types';
 import { Avatar, Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, Pagination, Select, SegmentTick, segmentFocus, segmentItem, segmentTrack } from '@/components/ui';
-import { ApproveGroupDialog, DecideDialog, RevertClaimDialog } from './claimDialogs';
+import { ApproveGroupDialog, DecideDialog, EditClaimDialog, RevertClaimDialog } from './claimDialogs';
 
 type Status = 'pending' | 'approved' | 'rejected' | 'all';
 type Totals = Record<Exclude<Status, 'all'>, { count: number; amount: number }>;
@@ -40,6 +40,7 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
   const [deciding, setDeciding] = useState<{ claim: ExpenseClaim; action: 'approve' | 'reject' } | null>(null);
   const [approvingGroup, setApprovingGroup] = useState<ExpenseClaim[] | null>(null);
   const [reverting, setReverting] = useState<ExpenseClaim | null>(null);
+  const [editing, setEditing] = useState<ExpenseClaim | null>(null);
   const f = list.filters;
   const status = (f.status ?? 'pending') as Status;
   const totals = (list.data?.meta as { totals?: Totals } | undefined)?.totals;
@@ -126,7 +127,7 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
         )}
       </FilterBar>
       {f.view === 'staff' ? (
-        <PersonGroups claims={list.data?.data} loading={list.isFetching} onDecide={(claim, action) => setDeciding({ claim, action })} onApproveAll={setApprovingGroup} onRevert={setReverting} />
+        <PersonGroups claims={list.data?.data} loading={list.isFetching} onDecide={(claim, action) => setDeciding({ claim, action })} onApproveAll={setApprovingGroup} onRevert={setReverting} onEdit={setEditing} />
       ) : (
         <DataTable
           rows={list.data?.data}
@@ -199,7 +200,7 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
               // Pinned to the right edge: on a narrow screen the table scrolls but the decision buttons stay in view.
               className: 'sticky right-0 whitespace-nowrap bg-white text-right',
               headerClassName: 'sticky right-0 bg-slate-50',
-              render: (c) => <ClaimActions claim={c} onDecide={(action) => setDeciding({ claim: c, action })} onRevert={() => setReverting(c)} />,
+              render: (c) => <ClaimActions claim={c} onDecide={(action) => setDeciding({ claim: c, action })} onRevert={() => setReverting(c)} onEdit={() => setEditing(c)} />,
             },
           ]}
         />
@@ -207,6 +208,7 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
       <Pagination meta={list.data?.meta} onPage={(p) => list.setFilter('page', String(p))} />
       {deciding && <DecideDialog claim={deciding.claim} action={deciding.action} onClose={() => setDeciding(null)} />}
       {approvingGroup && <ApproveGroupDialog claims={approvingGroup} onClose={() => setApprovingGroup(null)} />}
+      {editing && <EditClaimDialog claim={editing} onClose={() => setEditing(null)} />}
       {reverting && <RevertClaimDialog claim={reverting} onClose={() => setReverting(null)} />}
     </Card>
   );
@@ -229,10 +231,11 @@ function PaidFrom({ claim }: { claim: ExpenseClaim }) {
   );
 }
 
-function ClaimActions({ claim, onDecide, onRevert }: { claim: ExpenseClaim; onDecide: (action: 'approve' | 'reject') => void; onRevert: () => void }) {
+function ClaimActions({ claim, onDecide, onRevert, onEdit }: { claim: ExpenseClaim; onDecide: (action: 'approve' | 'reject') => void; onRevert: () => void; onEdit: () => void }) {
   if (claim.status === 'pending') {
     return (
       <span className="flex justify-end gap-1">
+        <EditButton onClick={onEdit} />
         <Button size="sm" variant="success" icon={<Check className="h-3.5 w-3.5" />} onClick={() => onDecide('approve')}>
           Approve
         </Button>
@@ -243,6 +246,10 @@ function ClaimActions({ claim, onDecide, onRevert }: { claim: ExpenseClaim; onDe
     );
   }
   return claim.status === 'approved' ? <RevertButton onClick={onRevert} /> : null;
+}
+
+function EditButton({ onClick }: { onClick: () => void }) {
+  return <Button size="sm" variant="ghost" icon={<Pencil className="h-4 w-4" />} aria-label="Edit" title="Edit this claim" onClick={onClick} />;
 }
 
 const REVERT_WARNING = 'Undo this approval: the booked expense is removed from the books and the claim goes back to waiting.';
@@ -265,12 +272,13 @@ function RevertButton({ onClick, iconOnly = false }: { onClick: () => void; icon
 }
 
 /** Claims grouped by the person who sent them, so the office can check one person's spending and approve it together. */
-function PersonGroups({ claims, loading, onDecide, onApproveAll, onRevert }: {
+function PersonGroups({ claims, loading, onDecide, onApproveAll, onRevert, onEdit }: {
   claims: ExpenseClaim[] | undefined;
   loading: boolean;
   onDecide: (claim: ExpenseClaim, action: 'approve' | 'reject') => void;
   onApproveAll: (claims: ExpenseClaim[]) => void;
   onRevert: (claim: ExpenseClaim) => void;
+  onEdit: (claim: ExpenseClaim) => void;
 }) {
   if (!claims) return <p className="px-5 py-10 text-center text-sm text-slate-500">{loading ? 'Loading…' : ''}</p>;
   if (!claims.length) return <EmptyState title="No claims" message="Claims sent from the mobile app (My cash → Expenses) appear here." />;
@@ -325,9 +333,12 @@ function PersonGroups({ claims, loading, onDecide, onApproveAll, onRevert }: {
                   )}
                   <span className="shrink-0 font-medium tabular-nums">{money(c.amount)}</span>
                   {c.status === 'pending' ? (
-                    <Button size="sm" variant="ghost" className="text-red-600" aria-label="Reject" onClick={() => onDecide(c, 'reject')}>
-                      <X className="h-4 w-4" />
-                    </Button>
+                    <span className="flex items-center gap-1">
+                      <EditButton onClick={() => onEdit(c)} />
+                      <Button size="sm" variant="ghost" className="text-red-600" aria-label="Reject" onClick={() => onDecide(c, 'reject')}>
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </span>
                   ) : (
                     <span className="flex items-center gap-1">
                       <Badge tone={STATUS_TONE[c.status]}>{c.status}</Badge>
