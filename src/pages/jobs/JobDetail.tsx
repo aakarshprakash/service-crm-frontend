@@ -16,6 +16,7 @@ import { Hint } from '@/components/tutorial';
 import { HardDeleteButton } from '@/components/HardDelete';
 import { EstimateStatusBadge } from '@/pages/estimates/estimateParts';
 import { JobSparesCard } from '@/pages/spares/JobSparesCard';
+import { JobPartsCard } from './JobPartsCard';
 import { JobStatusPanel, type JobDialog } from './JobStatusPanel';
 import {
   AssignDialog, CancelDialog, EditJobDialog, FollowUpDialog, PartPendingDialog, RejectCancelDialog, RejectResumeDialog, ReopenDialog, RescheduleDialog, SetModelDialog,
@@ -157,6 +158,7 @@ export default function JobDetail() {
             <div className="min-w-0 space-y-6 lg:col-span-2">
               <ComplaintCard job={job} />
               <ProductCard job={job} canEdit={editable} onSetModel={editable ? () => setDialog('model') : undefined} />
+              <JobPartsCard job={job} canManage={can('jobs.parts') && !isClosed(job)} />
               <VisitsCard job={job} />
               <PhotosCard job={job} />
             </div>
