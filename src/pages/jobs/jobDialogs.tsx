@@ -361,7 +361,7 @@ export function RescheduleDialog({ job, open, onClose }: { job: Job; open: boole
       open={open}
       onClose={onClose}
       title={first ? 'Set visit date' : 'Reschedule visit'}
-      description="The assigned technician is notified."
+      description={first || job.status !== 'open' ? 'The assigned technician is notified.' : 'The assigned technician is notified. Moving the visit to another day marks the job Pending.'}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
