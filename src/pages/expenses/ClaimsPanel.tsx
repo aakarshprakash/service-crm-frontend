@@ -180,12 +180,25 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
                 </div>
               ),
             },
-            ...(status === 'all' ? [{ key: 'status', header: 'Status', render: (c: ExpenseClaim) => <Badge tone={STATUS_TONE[c.status]}>{c.status}</Badge> }] : []),
-            { key: 'amt', header: 'Amount', render: (c) => <span className="font-semibold">{money(c.amount)}</span>, className: 'text-right tabular-nums', headerClassName: 'text-right' },
+            {
+              key: 'amt',
+              header: 'Amount',
+              className: 'whitespace-nowrap text-right tabular-nums',
+              headerClassName: 'text-right',
+              // On "All" the status sits under the amount rather than in a column of its own, so the actions stay in view.
+              render: (c) => (
+                <span className="flex flex-col items-end gap-1">
+                  <span className="font-semibold">{money(c.amount)}</span>
+                  {status === 'all' && <Badge tone={STATUS_TONE[c.status]}>{c.status}</Badge>}
+                </span>
+              ),
+            },
             {
               key: 'act',
               header: '',
-              className: 'whitespace-nowrap text-right',
+              // Pinned to the right edge: on a narrow screen the table scrolls but the decision buttons stay in view.
+              className: 'sticky right-0 whitespace-nowrap bg-white text-right',
+              headerClassName: 'sticky right-0 bg-slate-50',
               render: (c) => <ClaimActions claim={c} onDecide={(action) => setDeciding({ claim: c, action })} onRevert={() => setReverting(c)} />,
             },
           ]}
@@ -203,7 +216,7 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
 function PaidFrom({ claim }: { claim: ExpenseClaim }) {
   if (claim.paid_from === 'own_money') return <span className="block text-xs text-slate-500">{PAID_FROM.own_money}</span>;
   return (
-    <span className="block whitespace-nowrap text-xs text-slate-500">
+    <span className="block text-xs text-slate-500">
       Collected cash ·{' '}
       {claim.cash_close ? (
         <Link to={`/accounts/cash-close/${claim.cash_close.id}`} className="text-brand-700 hover:underline">
