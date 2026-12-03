@@ -1,20 +1,21 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowDownLeft, Check, ChevronRight, Landmark, Lock, Receipt, Scale } from 'lucide-react';
+import { AlertTriangle, ArrowDownLeft, Check, ChevronRight, HandCoins, Landmark, Lock, Plus, Receipt, Scale } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useListQuery, useStaffOptions } from '@/lib/hooks';
 import { date, dateTime, money, relative, toMajor, toMinor, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { CashClose, CashSummary } from '@/lib/types';
+import type { CashAdvanceRow, CashClose, CashSummary } from '@/lib/types';
 import { Avatar, Button, Card, DataTable, EmptyState, Field, FilterBar, Input, Modal, PageHeader, Pagination, Select, SegmentTick, Tabs, Textarea, segmentFocus, segmentItem, segmentTrack } from '@/components/ui';
 import { StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
-import { DecideDialog } from '@/pages/expenses/claimDialogs';
 import { ClaimsPanel } from '@/pages/expenses/ClaimsPanel';
-import { CashExpenseList, claimTotals, type Decision } from './CashExpenses';
+import { CashSlip, DueAmount, SettlementDetails, SettlementLayout, claimTotals, hasSettlementDetails, waitingAmounts, type Decision } from './CashExpenses';
+import { AddExpenseDialog, DecideDialog, RevertClaimDialog, type ClaimToDecide } from '@/pages/expenses/claimDialogs';
 import { TakeCashDialog } from './DailyDesk';
+import { ExpenseToPaymentDialog, RemovePaymentDialog } from './PayTechnicianDialog';
 import { RevertButton, RevertHandoverDialog } from './RevertHandover';
 
 type Tab = 'queue' | 'in_hand' | 'expenses';
@@ -198,7 +199,7 @@ const STATUS_FILTERS: { value: string; label: string }[] = [
 
 /** Short or extra for a close: the accountant's count once verified, otherwise what the technician declared. */
 function difference(c: CashClose): { amount: number; declared: boolean } {
-  return c.status === 'submitted' ? { amount: c.amount_confirmed - c.expected_in_hand, declared: true } : { amount: c.discrepancy_amount, declared: false };
+  return c.status === 'submitted' ? { amount: c.amount_confirmed - Math.max(0, c.expected_in_hand), declared: true } : { amount: c.discrepancy_amount, declared: false };
 }
 
 function DifferencePill({ close }: { close: CashClose }) {
@@ -315,7 +316,7 @@ function Queue() {
               </span>
             ),
           },
-          { key: 'expected', header: 'Should hand over', hideOnMobile: true, render: (c) => <span className="text-slate-600">{money(c.expected_in_hand)}</span>, className: 'text-right tabular-nums', headerClassName: 'text-right' },
+          { key: 'expected', header: 'Should hand over', hideOnMobile: true, render: (c) => <span className="text-slate-600"><DueAmount expected={c.expected_in_hand} /></span>, className: 'text-right tabular-nums', headerClassName: 'text-right' },
           {
             key: 'declared',
             header: 'Handed over',
@@ -331,7 +332,7 @@ function Queue() {
             ),
           },
           { key: 'disc', header: 'Difference', hideOnMobile: true, render: (c) => <DifferencePill close={c} /> },
-          { key: 'carry', header: 'Still with them', hideOnMobile: true, render: (c) => <span className={c.closing_balance > 0 ? 'text-slate-900' : 'text-slate-400'}>{money(c.closing_balance)}</span>, className: 'text-right tabular-nums', headerClassName: 'text-right' },
+          { key: 'carry', header: 'Still with them', hideOnMobile: true, render: (c) => (c.closing_balance < 0 ? <span className="text-amber-800">Office owes {money(-c.closing_balance)}</span> : <span className={c.closing_balance > 0 ? 'text-slate-900' : 'text-slate-400'}>{money(c.closing_balance)}</span>), className: 'text-right tabular-nums', headerClassName: 'text-right' },
           {
             key: 'status',
             header: 'Status',
@@ -391,7 +392,9 @@ function Queue() {
 function InHand({ data, loading }: { data: Overview | undefined; loading: boolean }) {
   const [ledgerFor, setLedgerFor] = useState<number | null>(null);
   const holders = [...(data?.technicians ?? [])].filter((t) => t.cash_in_hand > 0).sort((a, b) => b.cash_in_hand - a.cash_in_hand);
-  const clear = (data?.technicians ?? []).filter((t) => t.cash_in_hand <= 0);
+  const clear = (data?.technicians ?? []).filter((t) => t.cash_in_hand === 0);
+  // Spent more than they held: the office owes them, to pay at their next close or carry forward.
+  const owed = (data?.technicians ?? []).filter((t) => t.cash_in_hand < 0);
   const max = holders[0]?.cash_in_hand ?? 0;
 
   if (loading) {
@@ -449,6 +452,12 @@ function InHand({ data, loading }: { data: Overview | undefined; loading: boolea
           Nothing in hand: {clear.map((t) => t.technician.name).join(', ')}
         </p>
       )}
+      {owed.length > 0 && (
+        <p className="mt-2 px-1 text-sm text-amber-800">
+          <HandCoins className="mr-1 inline h-4 w-4 align-[-3px]" aria-hidden />
+          Office owes {owed.map((t) => `${t.technician.name} ${money(-t.cash_in_hand)}`).join(', ')}
+        </p>
+      )}
       {ledgerFor && <LedgerDialog technicianId={ledgerFor} onClose={() => setLedgerFor(null)} />}
     </>
   );
@@ -458,7 +467,7 @@ const ENTRY: Record<Ledger['entries'][number]['type'], { icon: ReactNode; tone: 
   collection: { icon: <ArrowDownLeft className="h-4 w-4" />, tone: 'bg-brand-50 text-brand-700' },
   deposit: { icon: <Landmark className="h-4 w-4" />, tone: 'bg-accent-50 text-accent-700' },
   discrepancy: { icon: <Scale className="h-4 w-4" />, tone: 'bg-red-50 text-red-700' },
-  // Spent from the cash they collected (an expense claim): it reduces what they hold.
+  // An approved expense of theirs: it reduces what they hold.
   expense: { icon: <Receipt className="h-4 w-4" />, tone: 'bg-amber-50 text-amber-800' },
 };
 // An entry kind this screen doesn't know yet still shows, rather than breaking the page.
@@ -467,7 +476,7 @@ const entryStyle = (type: string) => ENTRY[type as keyof typeof ENTRY] ?? { icon
 function LedgerDialog({ technicianId, onClose }: { technicianId: number; onClose: () => void }) {
   const q = useQuery({ queryKey: ['ledger', technicianId], queryFn: () => api.get<Envelope<Ledger>>('/accounts/ledger', { technician_id: technicianId }).then((r) => r.data) });
   return (
-    <Modal open onClose={onClose} size="xl" title={q.data ? `${q.data.technician.name}’s cash ledger` : 'Cash ledger'} description="Every collection, expense paid from it, deposit and correction.">
+    <Modal open onClose={onClose} size="xl" title={q.data ? `${q.data.technician.name}’s cash ledger` : 'Cash ledger'} description="Every collection, expense, payment from the office, deposit and correction.">
       {q.data && (
         <div className="mb-4 flex items-baseline justify-between rounded-lg bg-slate-50 px-4 py-3">
           <span className="text-sm text-slate-500">Holding now</span>
@@ -521,30 +530,43 @@ function ForceClose({ onClose }: { onClose: () => void }) {
     enabled: !!tech,
   });
   const m = useApiMutation(() => api.post('/accounts/cash-close', { technician_id: Number(tech), date: day, amount_confirmed: toMinor(amount), remarks: remarks || null }), {
-    invalidate: [['cash-closes'], ['cash-overview']],
+    invalidate: [['cash-closes'], ['cash-overview'], ['cash-summary'], ['books']],
     toastValidation: false,
     onSuccess: onClose,
   });
   const s = summary.data;
   const [deciding, setDeciding] = useState<Decision | null>(null);
-  // Claims paid from the cash are decided before closing; only approved ones are taken off what is expected.
+  const [revertingClaim, setRevertingClaim] = useState<ClaimToDecide | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<CashAdvanceRow | null>(null);
+  const [converting, setConverting] = useState<{ id: number; amount: number } | null>(null);
+  const { can } = useAuth();
+  const manages = can('expenses.manage');
+  // Their expenses are decided before closing; only approved ones are taken off what is expected.
   const claims = s && !s.close ? claimTotals(s) : null;
   const undecided = !!claims?.pending.length;
+  const nothingToClose = !!s && !s.close && !s.opening_balance && !s.payments.length && !s.expense_claims.length && !s.advances;
+  const wide = !!s && !s.close && hasSettlementDetails(s);
   return (
     <>
     {deciding && <DecideDialog claim={deciding.claim} action={deciding.action} onClose={() => setDeciding(null)} />}
+    {revertingClaim && <RevertClaimDialog claim={revertingClaim} onClose={() => setRevertingClaim(null)} />}
+    {adding && s && <AddExpenseDialog technician={s.technician} day={day} closeId={null} waiting={waitingAmounts(s)} onClose={() => setAdding(false)} />}
+    {removing && s && <RemovePaymentDialog payment={removing} name={s.technician.name} onClose={() => setRemoving(null)} />}
+    {converting && s && <ExpenseToPaymentDialog expense={converting} name={s.technician.name} onClose={() => setConverting(null)} />}
     <Modal
       // Hidden, not closed, while a claim is decided: what was typed here is kept.
-      open={!deciding}
+      open={!deciding && !revertingClaim && !adding && !removing && !converting}
       onClose={onClose}
       title="Close cash on behalf of a technician"
+      size={wide ? '2xl' : 'md'}
       description="Use when a technician is unavailable. The close is marked as forced in the audit trail."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={m.isPending} disabled={!tech || !s || !!s.close || undecided} title={undecided ? 'Approve or reject the pending expense claims first' : undefined} onClick={() => m.mutate(undefined)}>
+          <Button loading={m.isPending} disabled={!tech || !s || !!s.close || undecided || nothingToClose} title={undecided ? 'Approve or reject the pending expense claims first' : undefined} onClick={() => m.mutate(undefined)}>
             Submit close
           </Button>
         </>
@@ -566,39 +588,63 @@ function ForceClose({ onClose }: { onClose: () => void }) {
             <Input type="date" value={day} max={today()} onChange={(e) => setDay(e.target.value)} />
           </Field>
         </div>
-        {s && (
-          <div className="rounded-lg bg-slate-50 p-3 text-sm">
-            {s.close ? (
-              <p>This date is already closed.</p>
-            ) : (
-              <div className="grid grid-cols-2 gap-1">
-                <span className="text-slate-500">Opening (carried)</span> <span className="text-right tabular-nums">{money(s.opening_balance)}</span>
-                <span className="text-slate-500">Cash</span> <span className="text-right tabular-nums">{money(s.cash)}</span>
-                <span className="text-slate-500">Cheques</span> <span className="text-right tabular-nums">{money(s.cheque)}</span>
-                {!!claims?.approvedTotal && (
-                  <>
-                    <span className="text-slate-500">Approved expenses paid from cash</span> <span className="text-right tabular-nums text-red-700">− {money(claims.approvedTotal)}</span>
-                  </>
-                )}
-                <span className="font-medium">Expected in hand</span>
-                {undecided ? (
-                  <span className="text-right text-amber-800">After the claims below are decided</span>
-                ) : (
-                  <button type="button" className="text-right font-semibold tabular-nums text-brand-700 hover:underline" onClick={() => setAmount(toMajor(s.expected_in_hand) || '0')}>
-                    {money(s.expected_in_hand)}
+        <SettlementLayout
+          totals={
+            <>
+              {s?.close && <p className="rounded-lg bg-slate-50 p-3 text-sm">This date is already closed.</p>}
+              {s && claims && (
+                <CashSlip
+                  name={s.technician.name}
+                  lines={[
+                    { label: 'Carried from before', amount: s.opening_balance },
+                    { label: 'Cash collected', amount: s.cash },
+                    { label: 'Cheques collected', amount: s.cheque },
+                    ...(s.advances ? [{ label: 'Paid by the office', amount: s.advances }] : []),
+                    ...(claims.approvedTotal ? [{ label: 'Expenses', amount: claims.approvedTotal, minus: true }] : []),
+                  ]}
+                  expected={s.expected_in_hand}
+                  undecided={claims.pending.length}
+                  owedHint="Submit 0. When you check the handover, pay it or carry it forward."
+                />
+              )}
+              {s && !s.close && manages && (
+                <Button variant="secondary" className="w-full" icon={<Plus className="h-4 w-4" />} onClick={() => setAdding(true)}>
+                  Add expense
+                </Button>
+              )}
+              {nothingToClose && <p className="text-sm text-slate-600">There is no cash to close.</p>}
+            </>
+          }
+          details={
+            wide && (
+              <SettlementDetails
+                summary={s}
+                closeId={null}
+                onDecide={setDeciding}
+                onRevert={setRevertingClaim}
+                onRemoveAdvance={manages ? setRemoving : undefined}
+                onExpenseToAdvance={manages ? setConverting : undefined}
+              />
+            )
+          }
+          fields={
+            !nothingToClose && (
+              <>
+                <Field label="Amount actually handed over" required error={fieldError(m.error, 'amount_confirmed')}>
+                  <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} className="h-11 text-lg tabular-nums" />
+                </Field>
+                {claims && !undecided && (
+                  <button type="button" className="!mt-1.5 text-xs font-medium text-brand-700 hover:underline" onClick={() => setAmount(toMajor(Math.max(0, s!.expected_in_hand)) || '0')}>
+                    Fill in {money(Math.max(0, s!.expected_in_hand))}
                   </button>
                 )}
-              </div>
-            )}
-          </div>
-        )}
-        {s && !s.close && <CashExpenseList summary={s} closeId={null} onDecide={setDeciding} />}
-        <Field label="Amount actually handed over" required error={fieldError(m.error, 'amount_confirmed')}>
-          <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
-        </Field>
-        <Field label="Remarks" error={fieldError(m.error, 'remarks')} hint="Required if the amount differs from expected.">
-          <Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
-        </Field>
+                <Field label="Remarks" error={fieldError(m.error, 'remarks')} hint="Required if the amount differs from expected.">
+                  <Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+                </Field>
+              </>
+            )
+          }
+        />
       </div>
     </Modal>
     </>

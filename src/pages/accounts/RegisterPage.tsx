@@ -11,15 +11,22 @@ import { DailyDesk } from './DailyDesk';
 export default function RegisterPage() {
   const [params, setParams] = useSearchParams();
   const day = params.get('day') || today();
+  const tech = Number(params.get('tech')) || null;
+  // Keep the other filter when one changes; today and "everyone" are the defaults, left out of the address.
+  const go = (next: { day?: string; tech?: number | null }) => {
+    const d = next.day ?? day;
+    const t = next.tech === undefined ? tech : next.tech;
+    setParams({ ...(d === today() ? {} : { day: d }), ...(t ? { tech: String(t) } : {}) }, { replace: true });
+  };
 
   return (
     <>
       <PageHeader
         title="Daily register"
-        description="Take cash from technicians, approve staff claims, record money received and paid, and close the day, all from here."
+        description="Cash from technicians, staff claims, money in and out, and the day’s close, in one place."
       />
       <DailyDesk />
-      <CashRegister day={day} onDay={(d) => setParams(d === today() ? {} : { day: d }, { replace: true })} />
+      <CashRegister day={day} onDay={(d) => go({ day: d })} tech={tech} onTech={(t) => go({ tech: t })} />
     </>
   );
 }

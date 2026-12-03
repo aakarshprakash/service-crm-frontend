@@ -781,8 +781,10 @@ export interface CashClose {
   total_cash_collected: number;
   total_cheque_collected: number;
   total_digital_collected: number;
-  /** Expense claims paid from the collected cash. */
+  /** Their expenses taken off this close. */
   total_expenses?: number;
+  /** Paid by the office and taken in by this close: added to what the technician held. */
+  total_advances?: number;
   expected_in_hand: number;
   amount_confirmed: number;
   technician_remarks: string | null;
@@ -801,6 +803,33 @@ export interface CashClose {
   deposits?: { id: number; amount: number; deposited_to: string; reference_no: string | null; deposit_date: string; remarks: string | null; recorder?: Named }[];
 }
 
+export interface CashSummaryClaim {
+  id: number;
+  claim_date: string;
+  amount: number;
+  status: 'pending' | 'approved';
+  category: string | null;
+  job_id?: number | null;
+  call_id: string | null;
+  description: string | null;
+  /** How the bill was paid, when the office recorded it. */
+  paid_by?: string | null;
+  receipt_url?: string | null;
+}
+
+/** Money the office paid a technician: for job expenses, or to settle what it owed them. */
+export interface CashAdvanceRow {
+  id: number;
+  given_on: string;
+  amount: number;
+  method: 'cash' | 'upi' | 'bank_transfer' | 'cheque';
+  reference_no: string | null;
+  note: string | null;
+  given_by: string | null;
+  /** Taken in by a cash close: it can't be removed until that close is reverted. */
+  in_close: boolean;
+}
+
 export interface CashSummary {
   date: string;
   technician: Named;
@@ -810,18 +839,14 @@ export interface CashSummary {
   cheque: number;
   digital: number;
   credit: number;
-  /** Claims paid from the collected cash and not rejected (pending ones included): already taken off expected_in_hand. */
+  /** Their expense claims not rejected (pending ones included): already taken off expected_in_hand. */
   expenses: number;
-  expense_claims: {
-    id: number;
-    claim_date: string;
-    amount: number;
-    status: 'pending' | 'approved';
-    category: string | null;
-    call_id: string | null;
-    description: string | null;
-    receipt_url?: string | null;
-  }[];
+  expense_claims: CashSummaryClaim[];
+  /** Recorded by the office against this technician (office users only): already booked, no part of the hand-over. */
+  office_expenses?: { id: number; expense_date: string; amount: number; payment_method: PaymentMethod; category: string | null; paid_to: string | null; description: string | null }[];
+  /** Paid by the office: added to their balance, their expenses come off it. Below zero, the office owes them. */
+  advances?: number;
+  advance_rows?: CashAdvanceRow[];
   expected_in_hand: number;
   pending_dates: string[];
   payments: {

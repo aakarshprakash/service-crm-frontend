@@ -21,8 +21,9 @@ export default function TechCash() {
   const [remarks, setRemarks] = useState('');
   const [confirming, setConfirming] = useState(false);
   const s = q.data;
-  const declared = amount ?? toMajor(s?.expected_in_hand ?? 0);
-  const mismatch = s ? toMinor(declared) !== s.expected_in_hand : false;
+  const due = Math.max(0, s?.expected_in_hand ?? 0);
+  const declared = amount ?? (toMajor(due) || '0');
+  const mismatch = s ? toMinor(declared) !== due : false;
 
   const submit = useApiMutation(() => api.post('/accounts/cash-close', { date: day, amount_confirmed: toMinor(declared), remarks: remarks || null }), {
     toastValidation: true,
@@ -65,14 +66,21 @@ export default function TechCash() {
                 <span className="text-right tabular-nums">{money(s.cash)}</span>
                 <span className="text-slate-500">{t('cash.chequesCollected')}</span>
                 <span className="text-right tabular-nums">{money(s.cheque)}</span>
+                {!!s.advances && (
+                  <>
+                    <span className="text-slate-500">{t('cash.advance')}</span>
+                    <span className="text-right tabular-nums">{money(s.advances)}</span>
+                  </>
+                )}
                 {s.expenses > 0 && (
                   <>
                     <span className="text-slate-500">{t('cash.expenses')}</span>
                     <span className="text-right tabular-nums text-red-700">− {money(s.expenses)}</span>
                   </>
                 )}
-                <span className="border-t border-slate-100 pt-2 font-semibold">{t('cash.toHandOver')}</span>
-                <span className="border-t border-slate-100 pt-2 text-right text-lg font-bold tabular-nums">{money(s.expected_in_hand)}</span>
+                <span className="border-t border-slate-100 pt-2 font-semibold">{s.expected_in_hand < 0 ? t('cash.officeOwes') : t('cash.toHandOver')}</span>
+                <span className={`border-t border-slate-100 pt-2 text-right text-lg font-bold tabular-nums ${s.expected_in_hand < 0 ? 'text-amber-800' : ''}`}>{money(Math.abs(s.expected_in_hand))}</span>
+                {s.expected_in_hand < 0 && !s.close && <span className="col-span-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">{t('cash.officeOwesHint')}</span>}
                 <span className="text-xs text-slate-500">{t('cash.digital')}</span>
                 <span className="text-right text-xs tabular-nums text-slate-500">{money(s.digital)}</span>
                 <span className="text-xs text-slate-500">{t('cash.credit')}</span>

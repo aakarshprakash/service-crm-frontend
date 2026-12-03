@@ -18,13 +18,12 @@ const STATUSES: { value: Status; label: string }[] = [
   { value: 'rejected', label: 'Rejected' },
   { value: 'all', label: 'All' },
 ];
-const PAID_FROM = { cash_in_hand: 'From collected cash', own_money: 'Own money · reimburse' } as const;
-const FILTER_KEYS = ['user_id', 'category_id', 'paid_from', 'from', 'to'];
+const FILTER_KEYS = ['user_id', 'category_id', 'from', 'to'];
 
 /**
  * Expense claims with the office's decisions on them: approve, reject, or revert an approval. Used on the
- * Expenses screen (everyone's claims) and on Cash from technicians (technicians only), since a claim paid
- * from collected cash is taken off what the technician hands over.
+ * Expenses screen (everyone's claims) and on Cash from technicians (technicians only), since a technician's
+ * expense is taken off what they hand over.
  */
 export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) {
   const list = useListQuery<ExpenseClaim>('expense-claims', '/expense-claims', { status: 'pending' }, ({ view, ...f }) => ({
@@ -107,11 +106,6 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
             </option>
           ))}
         </Select>
-        <Select value={f.paid_from ?? ''} onChange={(e) => list.setFilter('paid_from', e.target.value)} className="sm:w-44" aria-label="Paid from">
-          <option value="">Paid from: any</option>
-          <option value="cash_in_hand">From collected cash</option>
-          <option value="own_money">Own money (reimburse)</option>
-        </Select>
         <label className="flex items-center gap-2 text-sm text-slate-500">
           From
           <Input type="date" value={f.from ?? ''} max={f.to || undefined} onChange={(e) => list.setFilter('from', e.target.value)} className="sm:w-36" />
@@ -148,7 +142,7 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
                   <Avatar name={c.user?.name ?? '?'} className="hidden sm:inline-flex" />
                   <span className="min-w-0 max-w-[13rem]">
                     <span className="block truncate font-medium text-slate-900" title={c.user?.name}>{c.user?.name}</span>
-                    <PaidFrom claim={c} />
+                    <Handover claim={c} />
                   </span>
                 </span>
               ),
@@ -214,12 +208,12 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
   );
 }
 
-/** How it was paid, and for collected cash the handover it was taken off (or that it is still to come). */
-function PaidFrom({ claim }: { claim: ExpenseClaim }) {
-  if (claim.paid_from === 'own_money') return <span className="block text-xs text-slate-500">{PAID_FROM.own_money}</span>;
+/** For a technician's expense, the handover it was taken off (or that it is still to come). */
+function Handover({ claim }: { claim: ExpenseClaim }) {
+  if (claim.paid_from === 'own_money') return null;
   return (
     <span className="block text-xs text-slate-500">
-      Collected cash ·{' '}
+      Off the{' '}
       {claim.cash_close ? (
         <Link to={`/accounts/cash-close/${claim.cash_close.id}`} className="text-brand-700 hover:underline">
           handover {date(claim.cash_close.close_date)}
@@ -322,7 +316,6 @@ function PersonGroups({ claims, loading, onDecide, onApproveAll, onRevert, onEdi
                           {c.job.crm_call_id}
                         </Link>
                       )}
-                      <span className="ml-2 text-xs text-slate-500">{c.paid_from === 'cash_in_hand' ? 'From collected cash' : 'Own money'}</span>
                     </p>
                     {c.description && <p className="truncate text-xs text-slate-500">{c.description}</p>}
                   </div>

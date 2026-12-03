@@ -8,6 +8,21 @@ import { Button, Field, Input, Modal, Select, Textarea } from '@/components/ui';
 
 export const METHODS: [ExpenseMethod, string][] = [['cash', 'Cash'], ['upi', 'UPI'], ['bank_transfer', 'Bank transfer'], ['cheque', 'Cheque']];
 
+/** A technician's expense needs no payment: it goes on their running balance with the company. */
+const BALANCE_NOTE = 'Booked as an expense and taken off what they hand over. If they spent more than they hold, the office owes them the rest.';
+
+function MethodSelect({ value, onChange }: { value: ExpenseMethod; onChange: (v: ExpenseMethod) => void }) {
+  return (
+    <Select value={value} onChange={(e) => onChange(e.target.value as ExpenseMethod)}>
+      {METHODS.map(([v, l]) => (
+        <option key={v} value={v}>
+          {l}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
 /** A decision on a claim also changes the cash a technician has to hand over, so the cash screens reload too. */
 const CLAIM_KEYS = [['expense-claims'], ['expenses'], ['books'], ['cash-summary'], ['cash-closes'], ['cash-close'], ['cash-overview']];
 
@@ -47,22 +62,14 @@ export function DecideDialog({ claim, action, onClose }: { claim: ClaimToDecide;
           </a>
         )}
         {claim.description && <p className="text-sm text-slate-700">“{claim.description}”</p>}
-        {approve && claim.paid_from === 'cash_in_hand' && (
-          <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Paid from the cash the technician collected. It is recorded as a cash expense and {claim.cash_close_id ? 'was already deducted from their cash close' : 'is deducted from the cash they hand over'}.</p>
-        )}
+        {approve && claim.paid_from === 'cash_in_hand' && <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">{BALANCE_NOTE}</p>}
         {approve && claim.paid_from === 'own_money' && (
           <Field label="Reimbursed by" required error={fieldError(m.error, 'payment_method')}>
-            <Select value={method} onChange={(e) => setMethod(e.target.value as ExpenseMethod)}>
-              {METHODS.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </Select>
+            <MethodSelect value={method} onChange={setMethod} />
           </Field>
         )}
-        {!approve && claim.cash_close_id && (
-          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">This amount was deducted from the technician’s cash close. Rejecting adds it back to the cash they must hand over.</p>
+        {!approve && claim.paid_from === 'cash_in_hand' && (
+          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">It comes off their balance: they hand over that much more, or the office owes them that much less.</p>
         )}
         <Field label={approve ? 'Note (optional)' : 'Reason'} required={!approve} error={fieldError(m.error, 'note') ?? fieldError(m.error, 'claim')}>
           <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
@@ -76,10 +83,10 @@ export function DecideDialog({ claim, action, onClose }: { claim: ClaimToDecide;
 export function ApproveGroupDialog({ claims, onClose }: { claims: ExpenseClaim[]; onClose: () => void }) {
   const [method, setMethod] = useState<ExpenseMethod>('cash');
   const [note, setNote] = useState('');
-  const ownMoney = claims.filter((c) => c.paid_from === 'own_money');
+  const toReimburse = claims.filter((c) => c.paid_from === 'own_money');
   const total = claims.reduce((a, c) => a + c.amount, 0);
   const m = useApiMutation(
-    () => api.post('/expense-claims/approve-group', { ids: claims.map((c) => c.id), payment_method: ownMoney.length ? method : undefined, note: note || undefined }),
+    () => api.post('/expense-claims/approve-group', { ids: claims.map((c) => c.id), payment_method: toReimburse.length ? method : undefined, note: note || undefined }),
     { invalidate: CLAIM_KEYS, toastValidation: false, onSuccess: onClose },
   );
   const problem = fieldError(m.error, 'claim') ?? fieldError(m.error, 'ids');
@@ -111,20 +118,10 @@ export function ApproveGroupDialog({ claims, onClose }: { claims: ExpenseClaim[]
             </li>
           ))}
         </ul>
-        {ownMoney.length > 0 && (
-          <Field
-            label="Reimbursed by"
-            required
-            error={fieldError(m.error, 'payment_method')}
-            hint={ownMoney.length < claims.length ? `For the ${ownMoney.length} claim${ownMoney.length > 1 ? 's' : ''} paid from their own money. The rest came from collected cash.` : undefined}
-          >
-            <Select value={method} onChange={(e) => setMethod(e.target.value as ExpenseMethod)}>
-              {METHODS.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </Select>
+        {!toReimburse.length && <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">{BALANCE_NOTE}</p>}
+        {toReimburse.length > 0 && (
+          <Field label="Reimbursed by" required error={fieldError(m.error, 'payment_method')}>
+            <MethodSelect value={method} onChange={setMethod} />
           </Field>
         )}
         <Field label="Note (optional)" error={fieldError(m.error, 'note')}>
@@ -136,14 +133,13 @@ export function ApproveGroupDialog({ claims, onClose }: { claims: ExpenseClaim[]
   );
 }
 
-/** Correct a claim that is still waiting: wrong amount, category, or the wrong "paid from". */
+/** Correct a claim that is still waiting: wrong amount, category or date. */
 export function EditClaimDialog({ claim, onClose }: { claim: ExpenseClaim; onClose: () => void }) {
   const { data: lookups } = useLookups();
   const [form, setForm] = useState({
     expense_category_id: String(claim.expense_category_id),
     amount: toMajor(claim.amount),
     claim_date: claim.claim_date,
-    paid_from: claim.paid_from,
     description: claim.description ?? '',
   });
   const set = (k: keyof typeof form, v: string) => setForm((s) => ({ ...s, [k]: v }));
@@ -190,17 +186,89 @@ export function EditClaimDialog({ claim, onClose }: { claim: ExpenseClaim; onClo
             ))}
           </Select>
         </Field>
-        <Field label="Paid from" required error={e('paid_from')}>
-          <Select value={form.paid_from} onChange={(ev) => set('paid_from', ev.target.value)}>
-            {(!claim.user?.role || claim.user.role === 'technician') && <option value="cash_in_hand">Collected cash</option>}
-            <option value="own_money">Own money (reimburse)</option>
-          </Select>
-        </Field>
         <Field label="Description" className="sm:col-span-2" error={e('description') ?? e('claim')}>
           <Textarea rows={2} value={form.description} maxLength={500} onChange={(ev) => set('description', ev.target.value)} />
         </Field>
         {claim.cash_close_id && (
-          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 sm:col-span-2">This claim is part of a submitted cash close. Changing the amount or “paid from” also changes the cash the technician must hand over.</p>
+          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 sm:col-span-2">This claim is part of a submitted cash close. Changing the amount also changes the cash the technician must hand over.</p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * The office records what a technician spent, from the popup where their cash is settled. Saved as approved.
+ * `closeId` is the handover waiting to be checked, which the expense then comes off.
+ */
+export function AddExpenseDialog({ technician, day, closeId, waiting, onClose }: { technician: { id: number; name: string }; day: string; closeId: number | null; waiting: number[]; onClose: () => void }) {
+  const { data: lookups } = useLookups();
+  const [form, setForm] = useState({ expense_category_id: '', amount: '', claim_date: day, paid_by: 'cash', description: '' });
+  const set = (k: keyof typeof form, v: string) => setForm((s) => ({ ...s, [k]: v }));
+  const m = useApiMutation(
+    () =>
+      api.post('/expense-claims', {
+        user_id: technician.id,
+        expense_category_id: Number(form.expense_category_id) || null,
+        amount: toMinor(form.amount),
+        claim_date: form.claim_date,
+        paid_by: form.paid_by,
+        description: form.description.trim() || null,
+        cash_close_id: closeId,
+      }),
+    { invalidate: CLAIM_KEYS, toastValidation: false, onSuccess: onClose },
+  );
+  const e = (n: string) => fieldError(m.error, n);
+  // The same amount already waiting is likely the same bill: approving that one avoids booking it twice.
+  const alreadyWaiting = !!form.amount && waiting.includes(toMinor(form.amount));
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Add expense"
+      description={`For ${technician.name}. Saved as approved and taken off what they hand over.`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button loading={m.isPending} disabled={!form.expense_category_id || !form.amount} onClick={() => m.mutate(undefined)}>
+            Add expense
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Category" required error={e('expense_category_id')}>
+          <Select value={form.expense_category_id} onChange={(ev) => set('expense_category_id', ev.target.value)}>
+            <option value="">Select…</option>
+            {lookups?.expense_categories?.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Amount" required error={e('amount')}>
+          <Input inputMode="decimal" value={form.amount} onChange={(ev) => set('amount', ev.target.value.replace(/[^\d.]/g, ''))} />
+        </Field>
+        <Field label="Date" required error={e('claim_date')}>
+          <Input type="date" value={form.claim_date} max={day} onChange={(ev) => set('claim_date', ev.target.value)} />
+        </Field>
+        <Field label="Paid by" required error={e('paid_by')}>
+          <Select value={form.paid_by} onChange={(ev) => set('paid_by', ev.target.value)}>
+            <option value="cash">Cash</option>
+            <option value="upi">UPI</option>
+            <option value="cheque">Cheque</option>
+            <option value="bank_transfer">Bank transfer</option>
+          </Select>
+        </Field>
+        <Field label="Note" className="sm:col-span-2" error={e('description') ?? e('claim') ?? e('user_id')}>
+          <Textarea rows={2} value={form.description} maxLength={500} onChange={(ev) => set('description', ev.target.value)} />
+        </Field>
+        {alreadyWaiting && (
+          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2">A claim of {money(toMinor(form.amount))} from {technician.name} is already waiting. If it is the same bill, approve that one instead.</p>
         )}
       </div>
     </Modal>
@@ -208,7 +276,7 @@ export function EditClaimDialog({ claim, onClose }: { claim: ExpenseClaim; onClo
 }
 
 /** Undo an approval: the expense it booked is removed and the claim waits for a decision again. */
-export function RevertClaimDialog({ claim, onClose }: { claim: ExpenseClaim; onClose: () => void }) {
+export function RevertClaimDialog({ claim, onClose }: { claim: ClaimToDecide; onClose: () => void }) {
   const [reason, setReason] = useState('');
   const m = useApiMutation(() => api.post(`/expense-claims/${claim.id}/revert`, { reason }), { invalidate: CLAIM_KEYS, toastValidation: false, onSuccess: onClose });
   const problem = fieldError(m.error, 'claim');
@@ -236,7 +304,7 @@ export function RevertClaimDialog({ claim, onClose }: { claim: ExpenseClaim; onC
         </p>
         <ul className="list-disc space-y-1 rounded-lg bg-slate-50 py-3 pl-8 pr-3 text-slate-700">
           <li>The claim goes back to waiting, so it can be approved or rejected again.</li>
-          {claim.paid_from === 'cash_in_hand' && <li>It stays deducted from the technician’s cash until it is rejected, so the cash they hand over doesn’t change.</li>}
+          {claim.paid_from === 'cash_in_hand' && <li>It stays on their balance until it is rejected, so what they hand over doesn’t change.</li>}
           <li>{claim.user?.name ?? 'The claimant'} is told it is back for approval.</li>
         </ul>
         {problem && <p className="rounded-lg bg-red-50 p-3 text-red-700">{problem}</p>}
