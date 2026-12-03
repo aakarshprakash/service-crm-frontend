@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeftRight, PackagePlus, Pencil, Plus, SlidersHorizontal, Trash2, Undo2, UserPlus } from 'lucide-react';
+import { ArrowLeftRight, PackagePlus, Pencil, Plus, SlidersHorizontal, Trash2, Undo2, UserPlus, Upload } from 'lucide-react';
 import { api, ApiError, type Envelope, type Paginated } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useListQuery, useLookups, useStaffOptions } from '@/lib/hooks';
@@ -9,6 +9,7 @@ import { dateTime, label, money, qty, toMajor, toMinor } from '@/lib/format';
 import type { InventoryItem, Named } from '@/lib/types';
 import { Badge, Button, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, Modal, PageHeader, Pagination, SearchInput, Select, Tabs } from '@/components/ui';
 import { Hint } from '@/components/tutorial';
+import { ImportItemsDialog } from './ImportItemsDialog';
 
 type Tab = 'items' | 'stock' | 'technicians' | 'transactions' | 'suppliers';
 interface Supplier { id: number; name: string; contact: string | null; phone: string | null; email: string | null; gstin: string | null; is_active: boolean }
@@ -30,20 +31,23 @@ export default function InventoryPage() {
     <>
       <PageHeader
         title="Inventory"
-        description="Spares and consumables across branches. Stock updates automatically as technicians use items on jobs."
+        description="Spares, consumables and common (stock-untracked) items across branches. Stock updates automatically as technicians use items on jobs."
         actions={
           manage && (
             <>
-              <Hint text="Corrects a branch’s stock count after breakage, loss or a stock-take. A reason is required and kept in Movements and the audit trail.">
-                <Button variant="secondary" icon={<SlidersHorizontal className="h-4 w-4" />} onClick={() => setDialog('adjust')}>
-                  Adjust
-                </Button>
-              </Hint>
-              <Hint text="Moves stock from one branch to another. It comes off the first branch and is added to the second at the same time.">
-                <Button variant="secondary" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={() => setDialog('transfer')}>
-                  Transfer
-                </Button>
-              </Hint>
+              <div className="flex items-center gap-2">
+                <Hint text="Corrects a branch’s stock count after breakage, loss or a stock-take. A reason is required and kept in Movements and the audit trail.">
+                  <Button variant="secondary" icon={<SlidersHorizontal className="h-4 w-4" />} onClick={() => setDialog('adjust')}>
+                    Adjust
+                  </Button>
+                </Hint>
+                <Hint text="Moves stock from one branch to another. It comes off the first branch and is added to the second at the same time.">
+                  <Button variant="secondary" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={() => setDialog('transfer')}>
+                    Transfer
+                  </Button>
+                </Hint>
+              </div>
+              <span className="hidden h-6 w-px bg-slate-200 sm:block" aria-hidden />
               <Hint text="Records stock received from a supplier into a branch, with quantities and cost. You can add several items at once.">
                 <Button icon={<PackagePlus className="h-4 w-4" />} onClick={() => setDialog('stockin')}>
                   Stock in
@@ -69,37 +73,46 @@ export default function InventoryPage() {
 function Items({ manage }: { manage: boolean }) {
   const list = useListQuery<InventoryItem>('inventory-items', '/inventory/items');
   const [editing, setEditing] = useState<InventoryItem | 'new' | null>(null);
+  const [importing, setImporting] = useState(false);
   const f = list.filters;
   return (
     <Card padded={false}>
       <FilterBar>
         <SearchInput value={f.search ?? ''} onChange={(v) => list.setFilter('search', v)} placeholder="Code or name" className="sm:w-64" />
         <Select value={f.type ?? ''} onChange={(e) => list.setFilter('type', e.target.value)} className="sm:w-40" aria-label="Type">
-          <option value="">Spares & consumables</option>
+          <option value="">All types</option>
           <option value="spare">Spares</option>
           <option value="consumable">Consumables</option>
+          <option value="common">Common</option>
         </Select>
         <label className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" className="rounded border-slate-300 text-brand-700" checked={f.low_stock === '1'} onChange={(e) => list.setFilter('low_stock', e.target.checked ? '1' : '')} />
           Low stock only
         </label>
         {manage && (
-          <Hint className="sm:ml-auto" text="Adds a spare or consumable to your catalogue, with its code, price and reorder level. Use Stock in to add quantities.">
-            <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>
-              New item
-            </Button>
-          </Hint>
+          <div className="flex items-center gap-2 sm:ml-auto">
+            <Hint text="Add or update many items at once from an Excel sheet — including common items whose stock isn’t tracked.">
+              <Button variant="secondary" size="sm" icon={<Upload className="h-4 w-4" />} onClick={() => setImporting(true)}>
+                Bulk import
+              </Button>
+            </Hint>
+            <Hint text="Adds a spare, consumable or common item to your catalogue, with its code and price. Common items aren’t stock-tracked — technicians can use them on any job. Use Stock in to add quantities for spares and consumables.">
+              <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>
+                New item
+              </Button>
+            </Hint>
+          </div>
         )}
       </FilterBar>
       <DataTable
         rows={list.data?.data}
         loading={list.isFetching}
         onRowClick={manage ? (i) => setEditing(i) : undefined}
-        empty={<EmptyState title="No items" message="Add spares (counted in units) and consumables (gas, wire, chemicals measured in kg / m / ltr)." />}
+        empty={<EmptyState title="No items" message="Add spares (counted in units), consumables (gas, wire, chemicals measured in kg / m / ltr), or common items whose stock isn’t tracked." />}
         columns={[
           { key: 'code', header: 'Code', render: (i) => <span className="font-mono text-xs">{i.code}</span> },
           { key: 'name', header: 'Item', render: (i) => <span className="font-medium text-slate-900">{i.name}{!i.is_active && <Badge className="ml-2">Inactive</Badge>}</span> },
-          { key: 'type', header: 'Type', render: (i) => <Badge tone={i.type === 'spare' ? 'blue' : 'violet'}>{label(i.type)}</Badge> },
+          { key: 'type', header: 'Type', render: (i) => <Badge tone={i.type === 'spare' ? 'blue' : i.type === 'consumable' ? 'violet' : 'amber'}>{label(i.type)}</Badge> },
           { key: 'cat', header: 'Category', hideOnMobile: true, render: (i) => i.category ?? '—' },
           { key: 'price', header: 'Price', render: (i) => `${money(i.unit_price)} / ${i.unit_of_measure}`, className: 'tabular-nums' },
           {
@@ -108,6 +121,7 @@ function Items({ manage }: { manage: boolean }) {
             className: 'text-right tabular-nums',
             headerClassName: 'text-right',
             render: (i) => {
+              if (i.type === 'common') return <span className="text-slate-400">Not tracked</span>;
               const s = Number(i.stock_total ?? 0);
               return <span className={i.reorder_level > 0 && s <= i.reorder_level ? 'font-semibold text-red-700' : ''}>{qty(s)} {i.unit_of_measure}</span>;
             },
@@ -116,6 +130,7 @@ function Items({ manage }: { manage: boolean }) {
       />
       <Pagination meta={list.data?.meta} onPage={(p) => list.setFilter('page', String(p))} />
       {editing && <ItemDialog item={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      <ImportItemsDialog open={importing} onClose={() => setImporting(false)} />
     </Card>
   );
 }
@@ -169,10 +184,11 @@ function ItemDialog({ item, onClose }: { item: InventoryItem | null; onClose: ()
         <Field label="Name" required error={e('name')}>
           <Input value={form.name} onChange={(ev) => setForm({ ...form, name: ev.target.value })} />
         </Field>
-        <Field label="Type" required>
-          <Select value={form.type} onChange={(ev) => setForm({ ...form, type: ev.target.value as 'spare' | 'consumable', unit_of_measure: ev.target.value === 'spare' ? 'nos' : form.unit_of_measure })}>
+        <Field label="Type" required hint={form.type === 'common' ? 'Not stock-tracked: technicians can use it on any job regardless of stock, and Stock in / Adjust don’t apply.' : undefined}>
+          <Select value={form.type} onChange={(ev) => setForm({ ...form, type: ev.target.value as 'spare' | 'consumable' | 'common', unit_of_measure: ev.target.value === 'spare' ? 'nos' : form.unit_of_measure })}>
             <option value="spare">Spare (discrete part)</option>
             <option value="consumable">Consumable (bulk)</option>
+            <option value="common">Common (stock not tracked)</option>
           </Select>
         </Field>
         <Field label="Unit of measure" required error={e('unit_of_measure')}>
@@ -202,9 +218,11 @@ function ItemDialog({ item, onClose }: { item: InventoryItem | null; onClose: ()
             ))}
           </Select>
         </Field>
-        <Field label="Reorder level" error={e('reorder_level')} hint="Alert when branch stock falls to this level.">
-          <Input inputMode="decimal" value={form.reorder_level} onChange={(ev) => setForm({ ...form, reorder_level: ev.target.value.replace(/[^\d.]/g, '') })} />
-        </Field>
+        {form.type !== 'common' && (
+          <Field label="Reorder level" error={e('reorder_level')} hint="Alert when branch stock falls to this level.">
+            <Input inputMode="decimal" value={form.reorder_level} onChange={(ev) => setForm({ ...form, reorder_level: ev.target.value.replace(/[^\d.]/g, '') })} />
+          </Field>
+        )}
         <div className="flex items-end">
           <Checkbox label="Active" checked={form.is_active} onChange={(v) => setForm({ ...form, is_active: v })} description="Inactive items can't be used on new jobs." />
         </div>
@@ -235,6 +253,7 @@ function Stock() {
           <option value="">All types</option>
           <option value="spare">Spares</option>
           <option value="consumable">Consumables</option>
+          <option value="common">Common</option>
         </Select>
         <label className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" className="rounded border-slate-300 text-brand-700" checked={f.low_stock === '1'} onChange={(e) => list.setFilter('low_stock', e.target.checked ? '1' : '')} />
