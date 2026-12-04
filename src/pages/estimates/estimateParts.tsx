@@ -1,4 +1,4 @@
-import { Badge } from '@/components/ui';
+import { Badge, Input } from '@/components/ui';
 import { date, daysFromToday, money } from '@/lib/format';
 import type { Estimate } from '@/lib/types';
 
@@ -27,6 +27,11 @@ export function EstimateStatusBadge({ estimate }: { estimate: Pick<Estimate, 'st
 /** The GST slabs an estimate can use (the server accepts the same list). */
 /** An HSN code as it is typed: digits only, 8 at most. */
 export const hsnDigits = (v: string) => v.replace(/\D/g, '').slice(0, 8);
+
+/** A service line's SAC code: set once in Settings → GST, so shown locked. */
+export function SacBox({ label, sac }: { label: string; sac: string }) {
+  return <Input aria-label={label} value={sac} readOnly tabIndex={-1} title="Service code (SAC) from Settings → GST" className="cursor-default bg-slate-100 text-slate-500" />;
+}
 
 export const GST_RATES = [0, 5, 12, 18, 28] as const;
 

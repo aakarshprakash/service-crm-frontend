@@ -340,6 +340,7 @@ function Form({ estimate, job, customerId: startCustomerId }: { estimate?: Estim
                 isGst={isGst}
                 rateLabel={rateLabel}
                 rateOf={rateOf}
+                sac={billing?.service_sac ?? ''}
                 taxes={taxes}
                 discounted={appliedDiscount > 0}
                 errorOf={lineError}
