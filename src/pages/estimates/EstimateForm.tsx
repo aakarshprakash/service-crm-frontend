@@ -82,7 +82,7 @@ function Form({ estimate, job, customerId: startCustomerId }: { estimate?: Estim
   const [lines, setLines] = useState<Line[]>(() =>
     estimate?.items?.length
       ? estimate.items.map((i) => ({
-          key: newKey(), type: i.type, item_id: i.item_id, code: i.item?.code ?? null, itemRate: null, description: i.description, details: i.details ?? '',
+          key: newKey(), type: i.type, item_id: i.item_id, code: i.item?.code ?? null, itemRate: null, description: i.description, hsn: i.hsn_code ?? i.item?.hsn_code ?? '', details: i.details ?? '',
           unit: i.unit ?? i.item?.unit_of_measure ?? (i.type === 'part' ? 'Nos' : ''), quantity: String(i.quantity), unit_price: toMajor(i.unit_price), gst_rate: i.gst_rate ?? null,
         }))
       : [blank('part')],
@@ -152,7 +152,7 @@ function Form({ estimate, job, customerId: startCustomerId }: { estimate?: Estim
     });
   const addPart = (item: InventoryItem) => {
     const own = item.gst_rate !== null && item.gst_rate !== undefined && item.gst_rate !== '' ? Number(item.gst_rate) : null;
-    setLines((ls) => [...ls, { ...blank('part'), item_id: item.id, code: item.code, itemRate: own, description: item.name, unit: item.unit_of_measure, unit_price: toMajor(item.unit_price) || '0' }]);
+    setLines((ls) => [...ls, { ...blank('part'), item_id: item.id, code: item.code, itemRate: own, description: item.name, hsn: item.hsn_code ?? '', unit: item.unit_of_measure, unit_price: toMajor(item.unit_price) || '0' }]);
     setPicking(false);
   };
 
@@ -183,6 +183,7 @@ function Form({ estimate, job, customerId: startCustomerId }: { estimate?: Estim
         type: l.type,
         item_id: l.item_id,
         description: l.description.trim() || null,
+        hsn_code: l.type === 'part' ? l.hsn || null : null,
         details: l.details.trim() || null,
         unit: l.unit.trim() || null,
         quantity: parseFloat(l.quantity) || 0,
@@ -210,7 +211,7 @@ function Form({ estimate, job, customerId: startCustomerId }: { estimate?: Estim
   };
 
   const f = (n: string) => error?.field(n);
-  const lineError = (i: number) => ['description', 'details', 'item_id', 'quantity', 'unit', 'unit_price', 'gst_rate'].map((k) => f(`items.${i}.${k}`)).find(Boolean);
+  const lineError = (i: number) => ['description', 'hsn_code', 'details', 'item_id', 'quantity', 'unit', 'unit_price', 'gst_rate'].map((k) => f(`items.${i}.${k}`)).find(Boolean);
   const back = estimate ? `/estimates/${estimate.id}` : job ? `/jobs/${job.id}` : '/estimates';
   const rateLabel = isGst ? (inclusive ? 'Unit price incl. GST' : 'Unit price') : 'Unit price';
 
@@ -339,6 +340,7 @@ function Form({ estimate, job, customerId: startCustomerId }: { estimate?: Estim
                 isGst={isGst}
                 rateLabel={rateLabel}
                 rateOf={rateOf}
+                sac={billing?.service_sac ?? ''}
                 taxes={taxes}
                 discounted={appliedDiscount > 0}
                 errorOf={lineError}

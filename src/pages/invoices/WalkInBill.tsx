@@ -41,6 +41,7 @@ const blankService = (): BillLine => ({
   type: "service",
   item: null,
   description: "",
+  hsn: "",
   quantity: "1",
   unit_price: "",
   gst_rate: null,
@@ -60,6 +61,7 @@ function linesOf(invoice: Invoice): { lines: BillLine[]; discount: number } {
         type: it.type,
         item: it.item_id && it.item ? ({ ...it.item, gst_rate: it.item.gst_rate ?? null } as unknown as InventoryItem) : null,
         description: it.item_id ? "" : it.description,
+        hsn: it.hsn_code ?? it.item?.hsn_code ?? "",
         quantity: String(Number(it.quantity)),
         unit_price: toMajor(it.unit_price) || "0",
         gst_rate: it.gst_rate == null ? null : Number(it.gst_rate),
@@ -79,6 +81,7 @@ function linesOf(invoice: Invoice): { lines: BillLine[]; discount: number } {
         ...blankService(),
         type: "part",
         description: `${u.item?.name ?? "Spare part"}${u.item?.code ? ` (${u.item.code})` : ""}`,
+        hsn: u.item?.hsn_code ?? "",
         quantity: String(Number(u.quantity)),
         unit_price: toMajor(u.unit_price) || "0",
       });
@@ -171,6 +174,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
         type: "part",
         item,
         description: "",
+        hsn: item.hsn_code ?? "",
         quantity: "1",
         unit_price: toMajor(item.unit_price) || "0",
         gst_rate: null,
@@ -188,6 +192,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
         type: l.type,
         item_id: l.item?.id ?? null,
         description: l.description.trim() || null,
+        hsn_code: l.type === "part" ? l.hsn || null : null,
         quantity: parseFloat(l.quantity) || 0,
         unit_price: l.unit_price === "" ? null : toMinor(l.unit_price),
         gst_rate: mode !== "none" ? l.gst_rate : null,
@@ -261,7 +266,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
 
   const f = (n: string) => error?.field(n);
   const lineError = (i: number) =>
-    ["description", "item_id", "quantity", "unit_price", "gst_rate"]
+    ["description", "hsn_code", "item_id", "quantity", "unit_price", "gst_rate"]
       .map((k) => f(`items.${i}.${k}`))
       .find(Boolean);
   const branches = lookups?.branches ?? [];
@@ -436,6 +441,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
               isGst={mode !== "none"}
               inclusive={mode === "inclusive"}
               rateOf={rateOf}
+              sac={billing?.service_sac ?? ""}
               taxes={taxes}
               discounted={discountMinor > 0}
               errorOf={lineError}
