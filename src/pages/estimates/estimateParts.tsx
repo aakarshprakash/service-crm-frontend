@@ -25,6 +25,9 @@ export function EstimateStatusBadge({ estimate }: { estimate: Pick<Estimate, 'st
 }
 
 /** The GST slabs an estimate can use (the server accepts the same list). */
+/** An HSN code as it is typed: digits only, 8 at most. */
+export const hsnDigits = (v: string) => v.replace(/\D/g, '').slice(0, 8);
+
 export const GST_RATES = [0, 5, 12, 18, 28] as const;
 
 /** Units offered while typing; anything else can still be typed. */

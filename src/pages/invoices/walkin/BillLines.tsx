@@ -6,7 +6,7 @@ import { money, qty, toMinor } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { InventoryItem } from '@/lib/types';
 import { Button, Input, SearchInput, Select } from '@/components/ui';
-import { GST_RATES } from '@/pages/estimates/estimateParts';
+import { GST_RATES, hsnDigits } from '@/pages/estimates/estimateParts';
 
 /** One line of a counter bill as it is typed: money fields stay text until saved. */
 export interface BillLine {
@@ -15,6 +15,8 @@ export interface BillLine {
   /** A part sold from branch stock. */
   item: InventoryItem | null;
   description: string;
+  /** A part's HSN code, printed on a GST bill. */
+  hsn: string;
   quantity: string;
   unit_price: string;
   /** null: the part's own rate, else Settings → GST. */
@@ -48,6 +50,9 @@ export function BillLines({ lines, isGst, inclusive, rateOf, taxes, discounted, 
 
   const cells = (l: BillLine, i: number) => ({
     item: <ItemCell line={l} index={i} onChange={onChange} />,
+    hsn: l.type === 'part'
+      ? <Input aria-label={`Item ${i + 1} HSN code`} inputMode="numeric" placeholder="HSN" value={l.hsn} onChange={(e) => onChange(l.key, { hsn: hsnDigits(e.target.value) })} />
+      : null,
     qty: <Input aria-label={`Item ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => onChange(l.key, { quantity: num(e.target.value) })} />,
     price: <Input aria-label={`Item ${i + 1} ${rateLabel.toLowerCase()}`} inputMode="decimal" placeholder="0" value={l.unit_price} onChange={(e) => onChange(l.key, { unit_price: num(e.target.value) })} />,
     rate: (
@@ -71,6 +76,7 @@ export function BillLines({ lines, isGst, inclusive, rateOf, taxes, discounted, 
           <tr>
             <th className="w-10 py-2.5 pl-5 pr-1">#</th>
             <th className="px-2 py-2.5">Item</th>
+            {isGst && <th className="w-28 px-2 py-2.5">HSN code</th>}
             <th className="w-20 px-2 py-2.5">Qty</th>
             <th className="w-32 px-2 py-2.5">{rateLabel}</th>
             {isGst && <th className="w-24 px-2 py-2.5">Tax %</th>}
@@ -89,6 +95,7 @@ export function BillLines({ lines, isGst, inclusive, rateOf, taxes, discounted, 
                   {c.item}
                   {errorOf(i) && <p className="mt-1 text-xs text-red-600">{errorOf(i)}</p>}
                 </td>
+                {isGst && <td className="px-2 py-3">{c.hsn ?? <span className="block pt-2 text-slate-400">—</span>}</td>}
                 <td className="px-2 py-3">{c.qty}</td>
                 <td className="px-2 py-3">{c.price}</td>
                 {isGst && <td className="px-2 py-3">{c.rate}</td>}
@@ -112,6 +119,7 @@ export function BillLines({ lines, isGst, inclusive, rateOf, taxes, discounted, 
                 {c.remove}
               </div>
               <div className="grid grid-cols-2 gap-3">
+                {isGst && c.hsn && <div className="col-span-2"><Labelled label="HSN code">{c.hsn}</Labelled></div>}
                 <Labelled label="Qty">{c.qty}</Labelled>
                 <Labelled label={rateLabel}>{c.price}</Labelled>
                 {isGst && <Labelled label="Tax %">{c.rate}</Labelled>}

@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, CopyPlus, Trash2 } from 'lucide-react';
 import { money, toMinor } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Input, Select, Textarea } from '@/components/ui';
-import { GST_RATES } from './estimateParts';
+import { GST_RATES, hsnDigits } from './estimateParts';
 
 /** One line of an estimate as it is typed: money fields stay text until saved. */
 export interface Line {
@@ -14,6 +14,8 @@ export interface Line {
   code: string | null;
   itemRate: number | null;
   description: string;
+  /** A part's HSN code, printed on a GST estimate. */
+  hsn: string;
   details: string;
   unit: string;
   quantity: string;
@@ -25,7 +27,7 @@ export interface Line {
 let nextKey = 1;
 export const newKey = () => nextKey++;
 export const lineTotal = (l: Line) => Math.round((parseFloat(l.quantity) || 0) * toMinor(l.unit_price));
-export const blankLine = (type: Line['type']): Line => ({ key: newKey(), type, item_id: null, code: null, itemRate: null, description: '', details: '', unit: type === 'service' ? 'Job' : 'Nos', quantity: '1', unit_price: '', gst_rate: null });
+export const blankLine = (type: Line['type']): Line => ({ key: newKey(), type, item_id: null, code: null, itemRate: null, description: '', hsn: '', details: '', unit: type === 'service' ? 'Job' : 'Nos', quantity: '1', unit_price: '', gst_rate: null });
 
 /** Switching service↔part: a part forgets its price-list link; the untouched default unit flips too (Job↔Nos). */
 function typePatch(l: Line, type: Line['type']): Partial<Line> {
@@ -112,6 +114,9 @@ export function LineEditor({ lines, isGst, rateLabel, rateOf, taxes, discounted 
     unit: <Input aria-label={`Item ${i + 1} unit`} list="estimate-units" value={l.unit} maxLength={20} placeholder="Nos" onChange={(e) => onChange(l.key, { unit: e.target.value })} />,
     qty: <Input aria-label={`Item ${i + 1} quantity`} inputMode="decimal" value={l.quantity} invalid={invalid(i, 'quantity')} onChange={(e) => onChange(l.key, { quantity: num(e.target.value) })} />,
     price: <Input aria-label={`Item ${i + 1} ${rateLabel.toLowerCase()}`} inputMode="decimal" placeholder="0" value={l.unit_price} invalid={invalid(i, 'unit_price')} onChange={(e) => onChange(l.key, { unit_price: num(e.target.value) })} />,
+    hsn: l.type === 'part'
+      ? <Input aria-label={`Item ${i + 1} HSN code`} inputMode="numeric" value={l.hsn} invalid={invalid(i, 'hsn_code')} placeholder="HSN" onChange={(e) => onChange(l.key, { hsn: hsnDigits(e.target.value) })} />
+      : null,
     tax: (
       <Select aria-label={`Item ${i + 1} GST rate`} value={String(rateOf(l))} onChange={(e) => onChange(l.key, { gst_rate: Number(e.target.value) })}>
         {GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}
@@ -133,7 +138,8 @@ export function LineEditor({ lines, isGst, rateLabel, rateOf, taxes, discounted 
           <tr>
             <th className={cn('py-2.5 pl-5 pr-1', showTaxAmount ? 'w-10' : 'w-12')}>#</th>
             <th className="px-2 py-2.5">Item / description</th>
-            <th className="w-24 px-2 py-2.5">Unit</th>
+            {isGst && <th className="w-24 px-2 py-2.5">HSN code</th>}
+            <th className={cn('px-2 py-2.5', isGst ? 'w-20' : 'w-24')}>Unit</th>
             <th className={cn('px-2 py-2.5', showTaxAmount ? 'w-16' : 'w-20')}>Qty</th>
             <th className={cn('px-2 py-2.5', showTaxAmount ? 'w-28' : 'w-32')}>{rateLabel}</th>
             {isGst && <th className="w-24 px-2 py-2.5">Tax %</th>}
@@ -158,6 +164,7 @@ export function LineEditor({ lines, isGst, rateLabel, rateOf, taxes, discounted 
                     </div>
                   </div>
                 </td>
+                {isGst && <td className="px-2 py-3">{c.hsn ?? <span className="block pt-2 text-slate-400">—</span>}</td>}
                 <td className="px-2 py-3">{c.unit}</td>
                 <td className="px-2 py-3">{c.qty}</td>
                 <td className="px-2 py-3">{c.price}</td>
@@ -186,6 +193,7 @@ export function LineEditor({ lines, isGst, rateLabel, rateOf, taxes, discounted 
               {c.name}
               {c.details}
               <div className="grid grid-cols-2 gap-3">
+                {isGst && c.hsn && <div className="col-span-2"><Labelled label="HSN code">{c.hsn}</Labelled></div>}
                 <Labelled label="Unit">{c.unit}</Labelled>
                 <Labelled label="Qty">{c.qty}</Labelled>
                 <Labelled label={rateLabel}>{c.price}</Labelled>

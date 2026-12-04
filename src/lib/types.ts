@@ -147,7 +147,7 @@ export interface Usage {
   unit_price: number;
   total_price: number;
   from_technician_stock?: boolean;
-  item?: { id: number; code: string; name: string; type: string; unit_of_measure: string };
+  item?: { id: number; code: string; name: string; type: string; unit_of_measure: string; hsn_code?: string | null };
 }
 
 export interface VoiceNote {
@@ -213,8 +213,10 @@ export interface InvoiceItem {
   unit_price: number;
   /** The line's own GST rate on a counter bill; null: the part's rate, else Settings → GST. */
   gst_rate?: number | null;
+  /** HSN typed on a part line; null: the price-list item's. */
+  hsn_code?: string | null;
   total: number;
-  item?: { id: number; code: string; name: string; unit_of_measure: string; unit_price?: number; gst_rate?: number | string | null } | null;
+  item?: { id: number; code: string; name: string; unit_of_measure: string; unit_price?: number; gst_rate?: number | string | null; hsn_code?: string | null } | null;
 }
 
 export interface GstLine {
@@ -258,8 +260,10 @@ export interface EstimateItem {
   unit_price: number;
   /** The line's GST rate; null takes the rate from Settings → GST (or the part's own rate). */
   gst_rate: number | null;
+  /** HSN typed on a part line; null: the price-list item's. */
+  hsn_code: string | null;
   total: number;
-  item?: { id: number; code: string; name: string; unit_of_measure: string } | null;
+  item?: { id: number; code: string; name: string; unit_of_measure: string; hsn_code?: string | null } | null;
 }
 
 /** What a job will cost, given to the customer before the work. Never moves stock or money. */
