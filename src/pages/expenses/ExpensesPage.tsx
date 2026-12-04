@@ -16,7 +16,6 @@ export default function ExpensesPage() {
   const { data: lookups } = useLookups();
   const [editing, setEditing] = useState<Expense | 'new' | null>(list.filters.new === '1' ? 'new' : null);
   const [deleting, setDeleting] = useState<Expense | null>(null);
-  const del = useApiMutation((e: Expense) => api.delete(`/expenses/${e.id}`), { invalidate: [['expenses'], ['books']], onSuccess: () => setDeleting(null) });
   const showClear = Object.keys(list.filters).some((k) => k !== 'new');
   const f = list.filters;
   const total = list.data?.meta.total_amount as number | undefined;
@@ -129,20 +128,32 @@ export default function ExpensesPage() {
         <Pagination meta={list.data?.meta} onPage={(p) => list.setFilter('page', String(p))} />
       </Card>
       {editing && <ExpenseDialog expense={editing === 'new' ? null : editing} onClose={() => { setEditing(null); list.setFilter('new', null); }} />}
-      <ConfirmDialog
-        open={!!deleting}
-        onClose={() => setDeleting(null)}
-        title="Delete this expense?"
-        message={deleting ? `${deleting.category?.name ?? 'Expense'} of ${money(deleting.amount)} on ${date(deleting.expense_date)} will be removed from your books.` : ''}
-        confirmLabel="Delete"
-        loading={del.isPending}
-        onConfirm={() => deleting && del.mutate(deleting)}
-      />
+      {deleting && <DeleteExpenseDialog expense={deleting} onClose={() => setDeleting(null)} />}
     </>
   );
 }
 
-export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: Expense | null; onClose: () => void; defaultDate?: string }) {
+/** Everywhere an expense shows, including a technician's settlement popup and the office cash. */
+const EXPENSE_KEYS = [['expenses'], ['books'], ['cash-summary'], ['cash-overview'], ['cash-closes'], ['cash-close'], ['office-day-close']];
+
+type EditableExpense = Omit<Expense, 'created_at'>;
+
+export function DeleteExpenseDialog({ expense, onClose }: { expense: EditableExpense; onClose: () => void }) {
+  const del = useApiMutation(() => api.delete(`/expenses/${expense.id}`), { invalidate: EXPENSE_KEYS, onSuccess: onClose });
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Delete this expense?"
+      message={`${expense.category?.name ?? 'Expense'} of ${money(expense.amount)} on ${date(expense.expense_date)} will be removed from your books.`}
+      confirmLabel="Delete"
+      loading={del.isPending}
+      onConfirm={() => del.mutate(undefined)}
+    />
+  );
+}
+
+export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: EditableExpense | null; onClose: () => void; defaultDate?: string }) {
   const { data: lookups } = useLookups();
   const { data: staff } = useStaffOptions();
   const [form, setForm] = useState({
@@ -169,7 +180,7 @@ export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: Expe
     user_id: form.user_id ? Number(form.user_id) : null,
   });
   const m = useApiMutation(() => (expense ? api.patch(`/expenses/${expense.id}`, body()) : api.post('/expenses', body())), {
-    invalidate: [['expenses'], ['books']],
+    invalidate: EXPENSE_KEYS,
     toastValidation: false,
     onSuccess: onClose,
   });
@@ -238,7 +249,7 @@ export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: Expe
             </Select>
           </Field>
         )}
-        <Field label="For staff member" error={e('user_id')} hint="e.g. whose salary or fuel this is">
+        <Field label="For staff member" error={e('user_id')} hint="For a technician, the amount is added to what they hand over.">
           <Select value={form.user_id} onChange={(ev) => set('user_id', ev.target.value)}>
             <option value="">—</option>
             {staff?.map((s) => (

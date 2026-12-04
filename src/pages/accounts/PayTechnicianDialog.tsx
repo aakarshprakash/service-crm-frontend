@@ -126,20 +126,3 @@ export function RemovePaymentDialog({ payment, name, onClose }: { payment: CashA
     />
   );
 }
-
-/** An expense the office entered for a technician that was really money handed to them: move it onto their balance. */
-export function ExpenseToPaymentDialog({ expense, name, later, onClose }: { expense: { id: number; amount: number }; name: string; later?: boolean; onClose: () => void }) {
-  const m = useApiMutation(() => api.post(`/accounts/advances/from-expense/${expense.id}`), { invalidate: PAY_KEYS, onSuccess: onClose });
-  return (
-    <ConfirmDialog
-      open
-      onClose={onClose}
-      onConfirm={() => m.mutate(undefined)}
-      loading={m.isPending}
-      tone="primary"
-      title={`Count as paid to ${name}`}
-      confirmLabel="Count as paid"
-      message={`The ${money(expense.amount)} stops being an expense and goes on ${name}’s balance. Their own expenses come off it, and what is left is handed back.${later ? ' It is counted from their next handover.' : ''}`}
-    />
-  );
-}

@@ -202,21 +202,20 @@ export function EditClaimDialog({ claim, onClose }: { claim: ExpenseClaim; onClo
  * `closeId` is the handover waiting to be checked, which the expense then comes off.
  */
 export function AddExpenseDialog({ technician, day, closeId, waiting, onClose }: { technician: { id: number; name: string }; day: string; closeId: number | null; waiting: number[]; onClose: () => void }) {
-  const { data: lookups } = useLookups();
+  const { data: lookups, isError: noLookups } = useLookups();
   const [form, setForm] = useState({ expense_category_id: '', amount: '', claim_date: day, paid_by: 'cash', description: '' });
   const set = (k: keyof typeof form, v: string) => setForm((s) => ({ ...s, [k]: v }));
+  // What they spent comes off their balance; money the office gave them is added to it.
+  const [whose, setWhose] = useState('technician');
+  const office = whose === 'office';
   const m = useApiMutation(
-    () =>
-      api.post('/expense-claims', {
-        user_id: technician.id,
-        expense_category_id: Number(form.expense_category_id) || null,
-        amount: toMinor(form.amount),
-        claim_date: form.claim_date,
-        paid_by: form.paid_by,
-        description: form.description.trim() || null,
-        cash_close_id: closeId,
-      }),
-    { invalidate: CLAIM_KEYS, toastValidation: false, onSuccess: onClose },
+    () => {
+      const common = { user_id: technician.id, expense_category_id: Number(form.expense_category_id) || null, amount: toMinor(form.amount), description: form.description.trim() || null };
+      return office
+        ? api.post('/expenses', { ...common, expense_date: form.claim_date, payment_method: form.paid_by, cash_close_id: closeId })
+        : api.post('/expense-claims', { ...common, claim_date: form.claim_date, paid_by: form.paid_by, cash_close_id: closeId });
+    },
+    { invalidate: [...CLAIM_KEYS, ['office-day-close']], toastValidation: false, onSuccess: onClose },
   );
   const e = (n: string) => fieldError(m.error, n);
   // The same amount already waiting is likely the same bill: approving that one avoids booking it twice.
@@ -227,7 +226,7 @@ export function AddExpenseDialog({ technician, day, closeId, waiting, onClose }:
       open
       onClose={onClose}
       title="Add expense"
-      description={`For ${technician.name}. Saved as approved and taken off what they hand over.`}
+      description={office ? `Money the office gave ${technician.name}. It is added to what they hand over.` : `For ${technician.name}. Saved as approved and taken off what they hand over.`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -240,9 +239,15 @@ export function AddExpenseDialog({ technician, day, closeId, waiting, onClose }:
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Category" required error={e('expense_category_id')}>
+        <Field label="Whose expense is this?" required className="sm:col-span-2">
+          <Select value={whose} onChange={(ev) => setWhose(ev.target.value)}>
+            <option value="technician">{technician.name} spent it</option>
+            <option value="office">Office gave it to {technician.name}</option>
+          </Select>
+        </Field>
+        <Field label="Category" required error={e('expense_category_id') ?? (noLookups && !lookups ? 'Categories didn’t load. Close this and open it again.' : undefined)}>
           <Select value={form.expense_category_id} onChange={(ev) => set('expense_category_id', ev.target.value)}>
-            <option value="">Select…</option>
+            <option value="">{lookups || noLookups ? 'Select…' : 'Loading…'}</option>
             {lookups?.expense_categories?.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -253,10 +258,10 @@ export function AddExpenseDialog({ technician, day, closeId, waiting, onClose }:
         <Field label="Amount" required error={e('amount')}>
           <Input inputMode="decimal" value={form.amount} onChange={(ev) => set('amount', ev.target.value.replace(/[^\d.]/g, ''))} />
         </Field>
-        <Field label="Date" required error={e('claim_date')}>
+        <Field label="Date" required error={e('claim_date') ?? e('expense_date')}>
           <Input type="date" value={form.claim_date} max={day} onChange={(ev) => set('claim_date', ev.target.value)} />
         </Field>
-        <Field label="Paid by" required error={e('paid_by')}>
+        <Field label="Paid by" required error={e('paid_by') ?? e('payment_method')}>
           <Select value={form.paid_by} onChange={(ev) => set('paid_by', ev.target.value)}>
             <option value="cash">Cash</option>
             <option value="upi">UPI</option>

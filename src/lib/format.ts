@@ -130,6 +130,13 @@ export function duration(seconds: number | null | undefined): string {
   return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m ${String(s).padStart(2, '0')}s`;
 }
 
+/** Total per payment method, in the order each method first appears. */
+export function totalsByMethod(rows: { method: string; amount: number }[]): [string, number][] {
+  const totals = new Map<string, number>();
+  for (const r of rows) totals.set(r.method, (totals.get(r.method) ?? 0) + r.amount);
+  return [...totals];
+}
+
 export function qty(value: number | string | null | undefined): string {
   if (value === null || value === undefined) return '–';
   return String(Number(Number(value).toFixed(3)));

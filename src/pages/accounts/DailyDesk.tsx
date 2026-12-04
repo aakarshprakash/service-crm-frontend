@@ -10,8 +10,8 @@ import { cn } from '@/lib/utils';
 import type { CashClose, CashSummary, ExpenseClaim } from '@/lib/types';
 import { Avatar, Button, Field, Input, Modal, Select, Textarea } from '@/components/ui';
 import { AddExpenseDialog, DecideDialog, RevertClaimDialog, type ClaimToDecide } from '@/pages/expenses/claimDialogs';
-import { ExpenseToPaymentDialog, PAY_KEYS } from './PayTechnicianDialog';
-import { CashSlip, SettlementDetails, SettlementLayout, claimTotals, hasSettlementDetails, waitingAmounts, type Decision } from './CashExpenses';
+import { PAY_KEYS } from './PayTechnicianDialog';
+import { CashSlip, OfficeChangeDialog, SettlementDetails, SettlementLayout, claimTotals, hasSettlementDetails, useFolds, waitingAmounts, type Decision, type OfficeChange } from './CashExpenses';
 
 const SHOWN = 3;
 
@@ -194,7 +194,8 @@ export function TakeCashDialog({ close: given, later, onClose }: { close: CashCl
   const [deciding, setDeciding] = useState<Decision | null>(null);
   const [revertingClaim, setRevertingClaim] = useState<ClaimToDecide | null>(null);
   const [adding, setAdding] = useState(false);
-  const [converting, setConverting] = useState<{ id: number; amount: number } | null>(null);
+  const [changing, setChanging] = useState<OfficeChange | null>(null);
+  const folds = useFolds();
   const { can } = useAuth();
   const [counted, setCounted] = useState(toMajor(close.amount_confirmed) || '0');
   const [remarks, setRemarks] = useState('');
@@ -255,9 +256,9 @@ export function TakeCashDialog({ close: given, later, onClose }: { close: CashCl
     {adding && summary.data && (
       <AddExpenseDialog technician={summary.data.technician} day={day} closeId={close.id} waiting={waitingAmounts(summary.data)} onClose={() => setAdding(false)} />
     )}
-    {converting && summary.data && <ExpenseToPaymentDialog expense={converting} name={summary.data.technician.name} later onClose={() => setConverting(null)} />}
+    {changing && <OfficeChangeDialog change={changing} onClose={() => setChanging(null)} />}
     <Modal
-      open={!deciding && !revertingClaim && !adding && !converting}
+      open={!deciding && !revertingClaim && !adding && !changing}
       onClose={onClose}
       title={`Cash from ${close.technician?.name ?? 'technician'}`}
       size={wide ? '2xl' : 'md'}
@@ -310,7 +311,8 @@ export function TakeCashDialog({ close: given, later, onClose }: { close: CashCl
               closeId={close.id}
               onDecide={setDeciding}
               onRevert={setRevertingClaim}
-              onExpenseToAdvance={can('expenses.manage') ? setConverting : undefined}
+              onOfficeChange={can('expenses.manage') ? setChanging : undefined}
+              folds={folds}
             />
           )
         }

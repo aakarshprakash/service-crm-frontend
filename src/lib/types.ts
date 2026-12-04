@@ -848,8 +848,8 @@ export interface CashSummary {
   /** Their expense claims not rejected (pending ones included): already taken off expected_in_hand. */
   expenses: number;
   expense_claims: CashSummaryClaim[];
-  /** Recorded by the office against this technician (office users only): already booked, no part of the hand-over. */
-  office_expenses?: { id: number; expense_date: string; amount: number; payment_method: PaymentMethod; category: string | null; paid_to: string | null; description: string | null }[];
+  /** Expenses the office entered for this technician: part of `advances`. `locked` once their handover is checked. */
+  office_expenses?: (Omit<Expense, 'created_at' | 'category' | 'branch' | 'user' | 'creator'> & { category: string | null; locked: boolean })[];
   /** Paid by the office: added to their balance, their expenses come off it. Below zero, the office owes them. */
   advances?: number;
   advance_rows?: CashAdvanceRow[];

@@ -12,10 +12,10 @@ import { Avatar, Button, Card, DataTable, EmptyState, Field, FilterBar, Input, M
 import { StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
 import { ClaimsPanel } from '@/pages/expenses/ClaimsPanel';
-import { CashSlip, DueAmount, SettlementDetails, SettlementLayout, claimTotals, hasSettlementDetails, waitingAmounts, type Decision } from './CashExpenses';
+import { CashSlip, DueAmount, OfficeChangeDialog, SettlementDetails, SettlementLayout, claimTotals, hasSettlementDetails, useFolds, waitingAmounts, type Decision, type OfficeChange } from './CashExpenses';
 import { AddExpenseDialog, DecideDialog, RevertClaimDialog, type ClaimToDecide } from '@/pages/expenses/claimDialogs';
 import { TakeCashDialog } from './DailyDesk';
-import { ExpenseToPaymentDialog, RemovePaymentDialog } from './PayTechnicianDialog';
+import { RemovePaymentDialog } from './PayTechnicianDialog';
 import { RevertButton, RevertHandoverDialog } from './RevertHandover';
 
 type Tab = 'queue' | 'in_hand' | 'expenses';
@@ -539,7 +539,8 @@ function ForceClose({ onClose }: { onClose: () => void }) {
   const [revertingClaim, setRevertingClaim] = useState<ClaimToDecide | null>(null);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<CashAdvanceRow | null>(null);
-  const [converting, setConverting] = useState<{ id: number; amount: number } | null>(null);
+  const [changing, setChanging] = useState<OfficeChange | null>(null);
+  const folds = useFolds();
   const { can } = useAuth();
   const manages = can('expenses.manage');
   // Their expenses are decided before closing; only approved ones are taken off what is expected.
@@ -553,10 +554,10 @@ function ForceClose({ onClose }: { onClose: () => void }) {
     {revertingClaim && <RevertClaimDialog claim={revertingClaim} onClose={() => setRevertingClaim(null)} />}
     {adding && s && <AddExpenseDialog technician={s.technician} day={day} closeId={null} waiting={waitingAmounts(s)} onClose={() => setAdding(false)} />}
     {removing && s && <RemovePaymentDialog payment={removing} name={s.technician.name} onClose={() => setRemoving(null)} />}
-    {converting && s && <ExpenseToPaymentDialog expense={converting} name={s.technician.name} onClose={() => setConverting(null)} />}
+    {changing && <OfficeChangeDialog change={changing} onClose={() => setChanging(null)} />}
     <Modal
       // Hidden, not closed, while a claim is decided: what was typed here is kept.
-      open={!deciding && !revertingClaim && !adding && !removing && !converting}
+      open={!deciding && !revertingClaim && !adding && !removing && !changing}
       onClose={onClose}
       title="Close cash on behalf of a technician"
       size={wide ? '2xl' : 'md'}
@@ -623,7 +624,8 @@ function ForceClose({ onClose }: { onClose: () => void }) {
                 onDecide={setDeciding}
                 onRevert={setRevertingClaim}
                 onRemoveAdvance={manages ? setRemoving : undefined}
-                onExpenseToAdvance={manages ? setConverting : undefined}
+                onOfficeChange={manages ? setChanging : undefined}
+                folds={folds}
               />
             )
           }

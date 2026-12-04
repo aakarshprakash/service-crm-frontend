@@ -1,12 +1,14 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { ArrowRightLeft, Check, ImageIcon, Trash2, Undo2, X } from 'lucide-react';
+import { Check, ImageIcon, Minus, Pencil, Plus, Trash2, Undo2, X } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
-import { date, money } from '@/lib/format';
+import { date, money, totalsByMethod } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { CashAdvanceRow, CashSummary } from '@/lib/types';
-import { Button } from '@/components/ui';
+import { Badge, Button } from '@/components/ui';
 import { MethodLabel } from '@/components/domain';
 import type { ClaimToDecide } from '@/pages/expenses/claimDialogs';
+import { DeleteExpenseDialog, ExpenseDialog } from '@/pages/expenses/ExpensesPage';
 
 export interface Decision {
   claim: ClaimToDecide;
@@ -14,6 +16,18 @@ export interface Decision {
 }
 
 type Claim = CashSummary['expense_claims'][number];
+type OfficeExpense = NonNullable<CashSummary['office_expenses']>[number];
+
+export interface OfficeChange {
+  expense: OfficeExpense;
+  action: 'edit' | 'delete';
+}
+
+/** Edit or delete an expense the office entered for them, with the same form as the Expenses page. */
+export function OfficeChangeDialog({ change: { expense, action }, onClose }: { change: OfficeChange; onClose: () => void }) {
+  const row = { ...expense, category: expense.category && expense.expense_category_id ? { id: expense.expense_category_id, name: expense.category } : null };
+  return action === 'edit' ? <ExpenseDialog expense={row} onClose={onClose} /> : <DeleteExpenseDialog expense={row} onClose={onClose} />;
+}
 
 const sum = (rows: { amount: number }[]) => rows.reduce((n, r) => n + r.amount, 0);
 
@@ -35,11 +49,9 @@ interface Handlers {
   onRevert: (claim: ClaimToDecide) => void;
   /** Remove a payment entered by mistake (only one no close has taken in). */
   onRemoveAdvance?: (a: CashAdvanceRow) => void;
-  /** Money the office entered as an expense that was really paid to them: move it onto their balance. */
-  onExpenseToAdvance?: (e: OfficeExpense) => void;
+  onOfficeChange?: (c: OfficeChange) => void;
+  folds: Folds;
 }
-
-type OfficeExpense = NonNullable<CashSummary['office_expenses']>[number];
 
 /** Whether there is anything to list beside the totals; the popup widens to two columns when there is. */
 export function hasSettlementDetails(summary?: CashSummary) {
@@ -121,11 +133,11 @@ function Line({ label, amount, minus }: SlipLine) {
  */
 export function SettlementDetails(props: Handlers) {
   return (
-    <div className="space-y-6 text-sm">
+    <div className="space-y-4 text-sm">
       <ClaimList {...props} />
-      <PaidList summary={props.summary} onRemove={props.onRemoveAdvance} />
-      <OfficeExpenseList summary={props.summary} onToPaid={props.onExpenseToAdvance} />
-      <ReceiptList summary={props.summary} />
+      <PaidList summary={props.summary} folds={props.folds} onRemove={props.onRemoveAdvance} />
+      <OfficeExpenseList summary={props.summary} folds={props.folds} onChange={props.onOfficeChange} />
+      <ReceiptList summary={props.summary} folds={props.folds} />
     </div>
   );
 }
@@ -141,46 +153,98 @@ const ROW = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px
 const AMOUNT = 'text-right font-medium tabular-nums text-slate-900';
 const ACTIONS = 'col-span-2 flex items-center justify-end gap-1 empty:hidden sm:col-span-1 sm:empty:flex';
 
-function SectionHead({ title, total, hint }: { title: string; total: string; hint?: string }) {
+/**
+ * Which sections of the popup are open. Held by the screen that owns the popup, because the popup is taken down
+ * while an expense is decided or edited, and what was open should still be open afterwards.
+ */
+export function useFolds() {
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
+  return { chosen, set: (id: string, open: boolean) => setChosen((s) => ({ ...s, [id]: open })) };
+}
+
+type Folds = ReturnType<typeof useFolds>;
+
+interface SectionProps {
+  id: string;
+  folds: Folds;
+  title: string;
+  total: string;
+  hint?: string;
+  /** Stays visible while the section is closed. */
+  summary?: React.ReactNode;
+  startOpen?: boolean;
+  children: React.ReactNode;
+}
+
+function Section({ id, folds, title, total, hint, summary, startOpen = false, children }: SectionProps) {
+  const open = folds.chosen[id] ?? startOpen;
+  const Icon = open ? Minus : Plus;
   return (
-    <div className="border-b-2 border-navy-900 px-3 pb-2">
-      <div className="flex items-baseline justify-between gap-4">
-        <h3 className="text-sm font-semibold text-navy-900">{title}</h3>
-        <span className="shrink-0 font-semibold tabular-nums text-navy-900">{total}</span>
+    <section>
+      <div className="border-b-2 border-navy-900 px-3 pb-2">
+        <h3 className="text-sm font-semibold text-navy-900">
+          <button type="button" aria-expanded={open} onClick={() => folds.set(id, !open)} className="flex w-full items-center justify-between gap-4 rounded py-1 text-left">
+            <span className="inline-flex items-center gap-2">
+              <Icon className="h-4 w-4 shrink-0 text-brand-700" aria-hidden />
+              {title}
+            </span>
+            <span className="shrink-0 tabular-nums">{total}</span>
+          </button>
+        </h3>
+        {open && hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
+        {summary}
       </div>
-      {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
-    </div>
+      {open && <ul className="divide-y divide-slate-100">{children}</ul>}
+    </section>
   );
 }
 
-function ReceiptList({ summary }: { summary: CashSummary }) {
+const METHOD_TONE = { cash: 'green', upi: 'violet', cheque: 'amber', bank_transfer: 'sky' } as const;
+
+function MethodBadge({ method, amount }: { method: string; amount?: number }) {
+  return (
+    <Badge tone={METHOD_TONE[method as keyof typeof METHOD_TONE] ?? 'blue'}>
+      <MethodLabel method={method} />
+      {amount !== undefined && <strong className="tabular-nums">{money(amount)}</strong>}
+    </Badge>
+  );
+}
+
+function ReceiptList({ summary, folds }: { summary: CashSummary; folds: Folds }) {
   const rows = summary.payments ?? [];
   if (!rows.length) return null;
   return (
-    <section>
-      <SectionHead
-        title={`Money received (${rows.length})`}
-        total={money(sum(rows))}
-        hint={rows.some((p) => p.method !== 'cash' && p.method !== 'cheque') ? 'Only cash and cheques are handed over. UPI and bank payments are listed to check.' : undefined}
-      />
-      <ul className="divide-y divide-slate-100">
-        {rows.map((p) => (
-          <li key={p.id} className={ROW}>
-            <div className="min-w-0">
-              <p className="truncate text-slate-900">{p.customer ?? p.invoice_number ?? 'Receipt'}</p>
-              <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
-                {p.call_id && <NewTab to={p.job_id ? `/jobs/${p.job_id}` : null}>{p.call_id}</NewTab>}
-                {p.receipt_number && <NewTab to={p.invoice_id ? `/invoices/${p.invoice_id}` : null}>{p.receipt_number}</NewTab>}
-              </p>
-            </div>
-            <span className={AMOUNT}>{money(p.amount)}</span>
-            <span className="col-span-2 text-xs text-slate-500 sm:col-span-1 sm:text-right">
-              <MethodLabel method={p.method} />
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Section
+      id="received"
+      folds={folds}
+      title={`Money received (${rows.length})`}
+      total={money(sum(rows))}
+      hint={rows.some((p) => p.method !== 'cash' && p.method !== 'cheque') ? 'Only cash and cheques are handed over. UPI and bank payments are listed to check.' : undefined}
+      summary={
+        <p className="mt-1.5 flex flex-wrap gap-1.5">
+          {totalsByMethod(rows).map(([method, amount]) => (
+            <MethodBadge key={method} method={method} amount={amount} />
+          ))}
+        </p>
+      }
+    >
+      {rows.map((p) => (
+        <li key={p.id} className={ROW}>
+          <div className="min-w-0">
+            <p className="truncate text-slate-900">{p.customer ?? p.invoice_number ?? 'Receipt'}</p>
+            <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
+              <span>{date(p.paid_at)}</span>
+              {p.call_id && <NewTab to={p.job_id ? `/jobs/${p.job_id}` : null}>{p.call_id}</NewTab>}
+              {p.receipt_number && <NewTab to={p.invoice_id ? `/invoices/${p.invoice_id}` : null}>{p.receipt_number}</NewTab>}
+            </p>
+          </div>
+          <span className={AMOUNT}>{money(p.amount)}</span>
+          <span className="col-span-2 sm:col-span-1 sm:text-right">
+            <MethodBadge method={p.method} />
+          </span>
+        </li>
+      ))}
+    </Section>
   );
 }
 
@@ -257,95 +321,99 @@ function ClaimRow({ claim: c, target, onDecide, onRevert }: { claim: Claim; targ
 }
 
 /** Their expenses, those waiting first so they are in view without scrolling. Each approved one comes off the hand-over. */
-function ClaimList({ summary, closeId, onDecide, onRevert }: Handlers) {
+function ClaimList({ summary, closeId, folds, onDecide, onRevert }: Handlers) {
   const rows = [...(summary.expense_claims ?? [])].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending'));
   if (!rows.length) return null;
   const waiting = sum(rows.filter((c) => c.status === 'pending'));
+  // One waiting blocks the hand-over, so the section starts open, and stays open once the last one is decided.
+  const decide = (d: Decision) => {
+    folds.set('expenses', true);
+    onDecide(d);
+  };
   return (
-    <section>
-      <SectionHead title={`Expenses (${rows.length})`} total={waiting ? `${money(waiting)} to decide` : 'All decided'} hint="Approved expenses come off what they hand over." />
-      <ul className="divide-y divide-slate-100">
-        {rows.map((c) => (
-          <ClaimRow key={c.id} claim={c} target={toDecide(summary, c, closeId)} onDecide={onDecide} onRevert={onRevert} />
-        ))}
-      </ul>
-    </section>
+    <Section
+      id="expenses"
+      folds={folds}
+      startOpen={!!waiting}
+      title={`Expenses (${rows.length})`}
+      total={money(sum(rows))}
+      hint={`${waiting ? `${money(waiting)} to decide` : 'All decided'}. Approved expenses come off what they hand over.`}
+    >
+      {rows.map((c) => (
+        <ClaimRow key={c.id} claim={c} target={toDecide(summary, c, closeId)} onDecide={decide} onRevert={onRevert} />
+      ))}
+    </Section>
   );
 }
 
 /** What the office entered on Expenses for this technician. Listed so it isn't approved or paid a second time. */
-function OfficeExpenseList({ summary, onToPaid }: { summary: CashSummary; onToPaid?: (e: OfficeExpense) => void }) {
+function OfficeExpenseList({ summary, folds, onChange }: { summary: CashSummary; folds: Folds; onChange?: (c: OfficeChange) => void }) {
   const rows = summary.office_expenses ?? [];
   if (!rows.length) return null;
   return (
-    <section>
-      <SectionHead
-        title="Entered on Expenses for them"
-        total={money(sum(rows))}
-        hint={onToPaid ? 'Doesn’t change the hand-over. If it was money handed to them, move it to “Paid to them” so it counts.' : 'Nothing to approve, and the hand-over doesn’t change.'}
-      />
-      <ul className="divide-y divide-slate-100">
-        {rows.map((e) => (
-          <li key={e.id} className={ROW}>
-            <div className="min-w-0">
-              <p className="text-slate-900">{e.category ?? 'Expense'}</p>
-              <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
-                <span>{date(e.expense_date)}</span>
-                {e.paid_to && <span>{e.paid_to}</span>}
-                {e.description && <span>{e.description}</span>}
-              </p>
-            </div>
-            <span className={AMOUNT}>{money(e.amount)}</span>
-            <div className={ACTIONS}>
-              <span className="text-xs text-slate-500">
-                <MethodLabel method={e.payment_method} />
-              </span>
-              {onToPaid && (
-                <Button size="sm" variant="ghost" title="Count as paid to them" aria-label={`Count the ${money(e.amount)} as paid to them`} icon={<ArrowRightLeft className="h-3.5 w-3.5" />} onClick={() => onToPaid(e)}>
-                  Paid to them
+    <Section id="entered" folds={folds} title={`Entered on Expenses for them (${rows.length})`} total={money(sum(rows))} hint="Given by the office, so added to what they hand over. Their bills come off it.">
+      {rows.map((e) => (
+        <li key={e.id} className={ROW}>
+          <div className="min-w-0">
+            <p className="text-slate-900">{e.category ?? 'Expense'}</p>
+            <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
+              <span>{date(e.expense_date)}</span>
+              {e.paid_to && <span>{e.paid_to}</span>}
+              {e.description && <span>{e.description}</span>}
+            </p>
+          </div>
+          <span className={AMOUNT}>{money(e.amount)}</span>
+          <div className={ACTIONS}>
+            <span className="text-xs text-slate-500">
+              <MethodLabel method={e.payment_method} />
+            </span>
+            {onChange && !e.locked && (
+              <>
+                <Button size="sm" variant="ghost" title="Edit" aria-label={`Edit the ${money(e.amount)} expense`} onClick={() => onChange({ expense: e, action: 'edit' })}>
+                  <Pencil className="h-4 w-4" />
                 </Button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
+                <Button size="sm" variant="ghost" className="text-red-600" title="Delete" aria-label={`Delete the ${money(e.amount)} expense`} onClick={() => onChange({ expense: e, action: 'delete' })}>
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </>
+            )}
+          </div>
+        </li>
+      ))}
+    </Section>
   );
 }
 
 const PAID_METHOD: Record<CashAdvanceRow['method'], string> = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank transfer', cheque: 'Cheque' };
 
 /** Money the office paid them, for job expenses or to settle what it owed: it counts on their balance. */
-function PaidList({ summary, onRemove }: { summary: CashSummary; onRemove?: (a: CashAdvanceRow) => void }) {
+function PaidList({ summary, folds, onRemove }: { summary: CashSummary; folds: Folds; onRemove?: (a: CashAdvanceRow) => void }) {
   const rows = summary.advance_rows ?? [];
   if (!rows.length) return null;
   return (
-    <section>
-      <SectionHead title={`Paid to ${summary.technician.name}`} total={money(sum(rows))} hint="Added to what they hold. Their expenses come off it." />
-      <ul className="divide-y divide-slate-100">
-        {rows.map((a) => (
-          <li key={a.id} className={ROW}>
-            <div className="min-w-0">
-              <p className="text-slate-900">{a.note || 'Paid by the office'}</p>
-              <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
-                <span>{date(a.given_on)}</span>
-                {a.given_by && <span>by {a.given_by}</span>}
-                {a.reference_no && <span>{a.reference_no}</span>}
-              </p>
-            </div>
-            <span className={AMOUNT}>{money(a.amount)}</span>
-            <div className={ACTIONS}>
-              <span className="text-xs text-slate-500">{PAID_METHOD[a.method]}</span>
-              {onRemove && !a.in_close && (
-                <Button size="sm" variant="ghost" className="text-red-600" title="Remove" aria-label={`Remove the ${money(a.amount)} payment`} onClick={() => onRemove(a)}>
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Section id="paid" folds={folds} title={`Paid to ${summary.technician.name} (${rows.length})`} total={money(sum(rows))} hint="Added to what they hold. Their expenses come off it.">
+      {rows.map((a) => (
+        <li key={a.id} className={ROW}>
+          <div className="min-w-0">
+            <p className="text-slate-900">{a.note || 'Paid by the office'}</p>
+            <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
+              <span>{date(a.given_on)}</span>
+              {a.given_by && <span>by {a.given_by}</span>}
+              {a.reference_no && <span>{a.reference_no}</span>}
+            </p>
+          </div>
+          <span className={AMOUNT}>{money(a.amount)}</span>
+          <div className={ACTIONS}>
+            <span className="text-xs text-slate-500">{PAID_METHOD[a.method]}</span>
+            {onRemove && !a.in_close && (
+              <Button size="sm" variant="ghost" className="text-red-600" title="Remove" aria-label={`Remove the ${money(a.amount)} payment`} onClick={() => onRemove(a)}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+        </li>
+      ))}
+    </Section>
   );
 }
 

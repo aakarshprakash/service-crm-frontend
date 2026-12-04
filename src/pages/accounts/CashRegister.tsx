@@ -12,7 +12,6 @@ import { MethodLabel } from '@/components/domain';
 import { IncomeDialog } from '@/pages/expenses/IncomePage';
 import { ExpenseDialog } from '@/pages/expenses/ExpensesPage';
 import { OfficeCloseBand, type OfficeClose } from './OfficeDayClose';
-import { PaymentPicker } from './AccountsOverview';
 
 type Pair = { cash: number; bank: number };
 /** A payment on an invoice, or income received without one (income_id set, no invoice). */
@@ -309,8 +308,7 @@ function DayPage({ d, now, tech, onAll }: { d: Day; now?: CashNow; tech: { id: n
   // Bank deposits and withdrawals sit in both a Received and a Paid column: say so, or the totals look inflated.
   const moved = tech ? 0 : d.transfers.reduce((a, t) => a + t.cash_in + t.bank_in, 0);
   // The forms open over the register, dated the day on screen; saving refreshes this page.
-  const [adding, setAdding] = useState<'payment' | 'income' | 'expense' | null>(null);
-  const isToday = d.date === today();
+  const [adding, setAdding] = useState<'income' | 'expense' | null>(null);
   const empty = tech ? !blocks.length : d.empty && !d.handovers?.length && !d.advances?.length;
   const holds = tech && now ? now.technicians.find((t) => t.id === tech.id)?.amount ?? 0 : null;
 
@@ -327,11 +325,6 @@ function DayPage({ d, now, tech, onAll }: { d: Day; now?: CashNow; tech: { id: n
         </h2>
         <div className="flex flex-wrap items-center gap-1.5 print:hidden">
           {/* Everything that goes into the register can be recorded from here, dated the day on screen. */}
-          {can('payments.record') && isToday && (
-            <Button variant="secondary" size="sm" icon={<HandCoins className="h-4 w-4 text-emerald-700" />} onClick={() => setAdding('payment')}>
-              Bill payment
-            </Button>
-          )}
           {can('expenses.manage') && !d.locked && (
             <>
               <Button variant="secondary" size="sm" icon={<ArrowDownLeft className="h-4 w-4 text-emerald-700" />} onClick={() => setAdding('income')}>
@@ -488,7 +481,6 @@ function DayPage({ d, now, tech, onAll }: { d: Day; now?: CashNow; tech: { id: n
       )}
       {adding === 'income' && <IncomeDialog income={null} defaultDate={d.date} onClose={() => setAdding(null)} />}
       {adding === 'expense' && <ExpenseDialog expense={null} defaultDate={d.date} onClose={() => setAdding(null)} />}
-      {adding === 'payment' && <PaymentPicker onClose={() => setAdding(null)} />}
     </article>
   );
 }
