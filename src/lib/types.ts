@@ -504,6 +504,8 @@ export interface Lookups {
     /** Settings → GST rates: on service charges, and on parts without their own rate. */
     service_rate?: number;
     part_rate?: number;
+    /** The SAC code printed on service lines. */
+    service_sac?: string;
     /** Settings → GST: how a new estimate starts, and whether its rates are typed before or including GST. */
     estimates?: 'gst' | 'non_gst' | null;
     estimate_prices?: 'before_gst' | 'include_gst' | null;

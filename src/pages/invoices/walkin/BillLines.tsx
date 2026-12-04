@@ -6,7 +6,7 @@ import { money, qty, toMinor } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { InventoryItem } from '@/lib/types';
 import { Button, Input, SearchInput, Select } from '@/components/ui';
-import { GST_RATES, hsnDigits } from '@/pages/estimates/estimateParts';
+import { GST_RATES, hsnDigits, SacBox } from '@/pages/estimates/estimateParts';
 
 /** One line of a counter bill as it is typed: money fields stay text until saved. */
 export interface BillLine {
@@ -33,6 +33,8 @@ interface Props {
   isGst: boolean;
   inclusive: boolean;
   rateOf: (l: BillLine) => number;
+  /** The SAC code of service lines. */
+  sac: string;
   /** Each line's taxable value and GST (paise), after its share of the discount. */
   taxes: { taxable: number; tax: number }[];
   discounted: boolean;
@@ -42,7 +44,7 @@ interface Props {
 }
 
 /** The bill's lines: a table on wide screens, one card per line on phones. GST bills show each line's tax. */
-export function BillLines({ lines, isGst, inclusive, rateOf, taxes, discounted, errorOf, onChange, onRemove }: Props) {
+export function BillLines({ lines, isGst, inclusive, rateOf, sac, taxes, discounted, errorOf, onChange, onRemove }: Props) {
   const rateLabel = isGst && inclusive ? 'Rate incl. GST' : 'Rate';
   const amountLabel = !isGst ? 'Amount' : discounted ? 'Amount after discount' : 'Amount incl. GST';
   // With GST the line comes to its taxable value plus its tax; that is what the lines add up to.
@@ -52,7 +54,7 @@ export function BillLines({ lines, isGst, inclusive, rateOf, taxes, discounted, 
     item: <ItemCell line={l} index={i} onChange={onChange} />,
     hsn: l.type === 'part'
       ? <Input aria-label={`Item ${i + 1} HSN code`} inputMode="numeric" placeholder="HSN" value={l.hsn} onChange={(e) => onChange(l.key, { hsn: hsnDigits(e.target.value) })} />
-      : null,
+      : <SacBox label={`Item ${i + 1} SAC code`} sac={sac} />,
     qty: <Input aria-label={`Item ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => onChange(l.key, { quantity: num(e.target.value) })} />,
     price: <Input aria-label={`Item ${i + 1} ${rateLabel.toLowerCase()}`} inputMode="decimal" placeholder="0" value={l.unit_price} onChange={(e) => onChange(l.key, { unit_price: num(e.target.value) })} />,
     rate: (
@@ -76,7 +78,7 @@ export function BillLines({ lines, isGst, inclusive, rateOf, taxes, discounted, 
           <tr>
             <th className="w-10 py-2.5 pl-5 pr-1">#</th>
             <th className="px-2 py-2.5">Item</th>
-            {isGst && <th className="w-28 px-2 py-2.5">HSN code</th>}
+            {isGst && <th className="w-28 px-2 py-2.5">HSN / SAC</th>}
             <th className="w-20 px-2 py-2.5">Qty</th>
             <th className="w-32 px-2 py-2.5">{rateLabel}</th>
             {isGst && <th className="w-24 px-2 py-2.5">Tax %</th>}
@@ -95,7 +97,7 @@ export function BillLines({ lines, isGst, inclusive, rateOf, taxes, discounted, 
                   {c.item}
                   {errorOf(i) && <p className="mt-1 text-xs text-red-600">{errorOf(i)}</p>}
                 </td>
-                {isGst && <td className="px-2 py-3">{c.hsn ?? <span className="block pt-2 text-slate-400">—</span>}</td>}
+                {isGst && <td className="px-2 py-3">{c.hsn}</td>}
                 <td className="px-2 py-3">{c.qty}</td>
                 <td className="px-2 py-3">{c.price}</td>
                 {isGst && <td className="px-2 py-3">{c.rate}</td>}
@@ -119,7 +121,7 @@ export function BillLines({ lines, isGst, inclusive, rateOf, taxes, discounted, 
                 {c.remove}
               </div>
               <div className="grid grid-cols-2 gap-3">
-                {isGst && c.hsn && <div className="col-span-2"><Labelled label="HSN code">{c.hsn}</Labelled></div>}
+                {isGst && <div className="col-span-2"><Labelled label={l.type === 'part' ? 'HSN code' : 'SAC code'}>{c.hsn}</Labelled></div>}
                 <Labelled label="Qty">{c.qty}</Labelled>
                 <Labelled label={rateLabel}>{c.price}</Labelled>
                 {isGst && <Labelled label="Tax %">{c.rate}</Labelled>}

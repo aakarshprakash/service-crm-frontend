@@ -441,6 +441,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
               isGst={mode !== "none"}
               inclusive={mode === "inclusive"}
               rateOf={rateOf}
+              sac={billing?.service_sac ?? ""}
               taxes={taxes}
               discounted={discountMinor > 0}
               errorOf={lineError}

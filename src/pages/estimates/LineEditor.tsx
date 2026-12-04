@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, CopyPlus, Trash2 } from 'lucide-react';
 import { money, toMinor } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Input, Select, Textarea } from '@/components/ui';
-import { GST_RATES, hsnDigits } from './estimateParts';
+import { GST_RATES, hsnDigits, SacBox } from './estimateParts';
 
 /** One line of an estimate as it is typed: money fields stay text until saved. */
 export interface Line {
@@ -81,6 +81,8 @@ interface Props {
   isGst: boolean;
   rateLabel: string;
   rateOf: (l: Line) => number;
+  /** The SAC code of service lines. */
+  sac: string;
   /** GST of each line (paise), after its share of the discount. */
   taxes: { taxable: number; tax: number }[];
   /** A discount is spread over the lines, so each line's tax is worked out after its share. */
@@ -94,7 +96,7 @@ interface Props {
 }
 
 /** The lines as a table on wide screens and as one card per line on phones. */
-export function LineEditor({ lines, isGst, rateLabel, rateOf, taxes, discounted = false, errorOf, invalid, onChange, onRemove, onDuplicate, onMove }: Props) {
+export function LineEditor({ lines, isGst, rateLabel, rateOf, sac, taxes, discounted = false, errorOf, invalid, onChange, onRemove, onDuplicate, onMove }: Props) {
   const num = (v: string) => v.replace(/[^\d.]/g, '');
   const last = lines.length - 1;
   /** With GST, the wide table lists each line's tax in a column of its own, whether it is added on top or inside the price. */
@@ -116,7 +118,7 @@ export function LineEditor({ lines, isGst, rateLabel, rateOf, taxes, discounted 
     price: <Input aria-label={`Item ${i + 1} ${rateLabel.toLowerCase()}`} inputMode="decimal" placeholder="0" value={l.unit_price} invalid={invalid(i, 'unit_price')} onChange={(e) => onChange(l.key, { unit_price: num(e.target.value) })} />,
     hsn: l.type === 'part'
       ? <Input aria-label={`Item ${i + 1} HSN code`} inputMode="numeric" value={l.hsn} invalid={invalid(i, 'hsn_code')} placeholder="HSN" onChange={(e) => onChange(l.key, { hsn: hsnDigits(e.target.value) })} />
-      : null,
+      : <SacBox label={`Item ${i + 1} SAC code`} sac={sac} />,
     tax: (
       <Select aria-label={`Item ${i + 1} GST rate`} value={String(rateOf(l))} onChange={(e) => onChange(l.key, { gst_rate: Number(e.target.value) })}>
         {GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}
@@ -138,7 +140,7 @@ export function LineEditor({ lines, isGst, rateLabel, rateOf, taxes, discounted 
           <tr>
             <th className={cn('py-2.5 pl-5 pr-1', showTaxAmount ? 'w-10' : 'w-12')}>#</th>
             <th className="px-2 py-2.5">Item / description</th>
-            {isGst && <th className="w-24 px-2 py-2.5">HSN code</th>}
+            {isGst && <th className="w-24 px-2 py-2.5">HSN / SAC</th>}
             <th className={cn('px-2 py-2.5', isGst ? 'w-20' : 'w-24')}>Unit</th>
             <th className={cn('px-2 py-2.5', showTaxAmount ? 'w-16' : 'w-20')}>Qty</th>
             <th className={cn('px-2 py-2.5', showTaxAmount ? 'w-28' : 'w-32')}>{rateLabel}</th>
@@ -164,7 +166,7 @@ export function LineEditor({ lines, isGst, rateLabel, rateOf, taxes, discounted 
                     </div>
                   </div>
                 </td>
-                {isGst && <td className="px-2 py-3">{c.hsn ?? <span className="block pt-2 text-slate-400">—</span>}</td>}
+                {isGst && <td className="px-2 py-3">{c.hsn}</td>}
                 <td className="px-2 py-3">{c.unit}</td>
                 <td className="px-2 py-3">{c.qty}</td>
                 <td className="px-2 py-3">{c.price}</td>
@@ -193,7 +195,7 @@ export function LineEditor({ lines, isGst, rateLabel, rateOf, taxes, discounted 
               {c.name}
               {c.details}
               <div className="grid grid-cols-2 gap-3">
-                {isGst && c.hsn && <div className="col-span-2"><Labelled label="HSN code">{c.hsn}</Labelled></div>}
+                {isGst && <div className="col-span-2"><Labelled label={l.type === 'part' ? 'HSN code' : 'SAC code'}>{c.hsn}</Labelled></div>}
                 <Labelled label="Unit">{c.unit}</Labelled>
                 <Labelled label="Qty">{c.qty}</Labelled>
                 <Labelled label={rateLabel}>{c.price}</Labelled>
