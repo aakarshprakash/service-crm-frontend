@@ -68,6 +68,9 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
     branch_id: s(job.branch_id),
   });
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  // Allowed by Settings → Preferences → Jobs: the job stays completed, and the reason goes in its activity.
+  const completed = job.status === 'completed';
+  const [reason, setReason] = useState('');
   const summaries = useMemo(
     () => (lookups?.complaint_summaries ?? [])
       .filter((c) => !form.complaint_type_id || !c.complaint_type_id || c.complaint_type_id === Number(form.complaint_type_id))
@@ -106,7 +109,7 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
       onClose={onClose}
       size="xl"
       title={`Edit ${job.crm_call_id}`}
-      description="Use Reschedule to change the visit time and Assign to change the technician."
+      description={completed ? 'The job stays completed. Your reason is kept in the job’s activity.' : 'Use Reschedule to change the visit time and Assign to change the technician.'}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -114,9 +117,11 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
           </Button>
           <Button
             loading={m.isPending}
+            disabled={completed && !reason.trim()}
             onClick={() =>
               m.mutate({
                 ...form,
+                reason: completed ? reason.trim() : undefined,
                 // Portal jobs keep their call type: it can't be picked by hand.
                 call_type: form.call_type === job.call_type ? undefined : form.call_type,
                 complaint_type_id: id(form.complaint_type_id),
@@ -136,6 +141,11 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
         </>
       }
     >
+      {completed && (
+        <Field label="Why is this completed job being edited?" required error={f('reason')} className="mb-5">
+          <Textarea autoFocus rows={2} maxLength={400} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Serial number entered wrongly" />
+        </Field>
+      )}
       <Field label="External CRM call ID" error={f('external_call_id')} hint={`The brand’s complaint number, if any. It must not be on another job. The job number ${job.crm_call_id} stays the same.`} className="mb-5 sm:max-w-sm">
         <Input value={form.external_call_id} onChange={(e) => set('external_call_id', e.target.value)} maxLength={50} autoComplete="off" />
       </Field>
@@ -352,6 +362,55 @@ export function ReopenDialog({ job, onClose }: { job: Job; onClose: () => void }
         </Field>
         <Field label="Your password" required hint="To confirm it's you." error={fieldError(m.error, 'password')}>
           <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+const STATUS_CHOICES = [
+  ['open', 'Open – not visited yet'],
+  ['pending', 'Pending – needs another visit'],
+  ['part_pending', 'Part pending – waiting for a part'],
+  ['completed', 'Completed'],
+  ['cancelled', 'Cancelled'],
+] as const;
+
+/** Settings → Preferences → Jobs can let the office set a job's status itself, e.g. close a job reopened only to fix a detail. */
+export function SetStatusDialog({ job, onClose }: { job: Job; onClose: () => void }) {
+  const choices = STATUS_CHOICES.filter(([value]) => value !== job.status);
+  const [status, setStatus] = useState<string>(job.status === 'completed' ? 'pending' : 'completed');
+  const [reason, setReason] = useState('');
+  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/status`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['job-quick-counts']], onSuccess: onClose });
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Change the job’s status"
+      description="For corrections, such as completing a job that was reopened only to fix a detail. The technician and customer aren’t messaged. Your reason is kept in the job’s activity."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Go back
+          </Button>
+          <Button loading={m.isPending} disabled={!reason.trim()} onClick={() => m.mutate({ status, reason: reason.trim() })}>
+            Change status
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="New status" error={fieldError(m.error, 'status')}>
+          <Select value={status} onChange={(e) => setStatus(e.target.value)}>
+            {choices.map(([value, text]) => (
+              <option key={value} value={value}>
+                {text}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Reason" required error={fieldError(m.error, 'reason')}>
+          <Textarea autoFocus rows={2} maxLength={400} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Reopened only to correct the serial number" />
         </Field>
       </div>
     </Modal>

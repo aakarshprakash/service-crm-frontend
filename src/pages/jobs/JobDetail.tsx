@@ -19,7 +19,7 @@ import { JobSparesCard } from '@/pages/spares/JobSparesCard';
 import { JobPartsCard } from './JobPartsCard';
 import { JobStatusPanel, type JobDialog } from './JobStatusPanel';
 import {
-  AssignDialog, CancelDialog, EditJobDialog, FollowUpDialog, PartPendingDialog, RejectCancelDialog, RejectResumeDialog, ReopenDialog, RescheduleDialog, SetModelDialog,
+  AssignDialog, CancelDialog, EditJobDialog, FollowUpDialog, PartPendingDialog, RejectCancelDialog, RejectResumeDialog, ReopenDialog, RescheduleDialog, SetModelDialog, SetStatusDialog,
 } from './jobDialogs';
 
 function Row({ k, v, strong }: { k: string; v: ReactNode; strong?: boolean }) {
@@ -81,6 +81,7 @@ export default function JobDetail() {
   const justCreated = params.get('created') === '1';
   const q = useQuery({ queryKey: ['job', id], queryFn: () => api.get<Envelope<Job>>(`/jobs/${id}`).then((r) => r.data) });
   const [dialog, setDialog] = useState<JobDialog | null>(null);
+  const { data: lookups } = useLookups();
   const job = q.data;
   const manage = !!(can('jobs.manage') && job && !['completed', 'cancelled'].includes(job.status));
   // While a technician's cancellation waits for an admin, the only thing to do with the job is decide.
@@ -109,9 +110,21 @@ export default function JobDetail() {
             actions={
               <>
                 {editable && <EditButton onClick={() => setDialog('edit')} />}
-                {can('jobs.manage') && job.status === 'completed' && (
+                {can('jobs.manage') && job.status === 'completed' && (lookups?.job_edit_completed ? (
+                  <>
+                    <EditButton onClick={() => setDialog('edit')} />
+                    <Button variant="secondary" onClick={() => setDialog('reopen')}>
+                      Reopen job
+                    </Button>
+                  </>
+                ) : (
                   <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setDialog('reopen')}>
                     Edit job
+                  </Button>
+                ))}
+                {can('jobs.manage') && lookups?.job_manual_status && !['in_progress', 'cancel_requested'].includes(job.status) && (
+                  <Button variant="secondary" onClick={() => setDialog('status')}>
+                    Change status
                   </Button>
                 )}
                 {can('jobs.manage') && (
@@ -180,6 +193,7 @@ export default function JobDetail() {
           <RescheduleDialog job={job} open={dialog === 'reschedule'} onClose={close} />
           {dialog === 'part' && <PartPendingDialog job={job} onClose={close} />}
           {dialog === 'reopen' && <ReopenDialog job={job} onClose={close} />}
+          {dialog === 'status' && <SetStatusDialog job={job} onClose={close} />}
           {dialog === 'cancel' && <CancelDialog job={job} onClose={close} />}
           {dialog === 'approve-cancel' && <CancelDialog job={job} approving onClose={close} />}
           {dialog === 'reject-cancel' && <RejectCancelDialog job={job} onClose={close} />}
