@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { configureFormatting, daysFromToday, label, qty, toMajor, toMinor } from './format';
+import { configureFormatting, daysFromToday, label, qty, toMajor, toMinor, totalsByMethod } from './format';
 import { safeNext } from './utils';
 
 describe('money conversion (API uses integer paise)', () => {
@@ -60,5 +60,12 @@ describe('daysFromToday (calendar days in the company time zone)', () => {
 
   it('returns null without a date', () => {
     expect(daysFromToday(null)).toBeNull();
+  });
+});
+
+describe('totalsByMethod', () => {
+  it('adds up each payment method', () => {
+    const rows = [{ method: 'cash', amount: 40000 }, { method: 'upi', amount: 40000 }, { method: 'cash', amount: 20000 }];
+    expect(totalsByMethod(rows)).toEqual([['cash', 60000], ['upi', 40000]]);
   });
 });

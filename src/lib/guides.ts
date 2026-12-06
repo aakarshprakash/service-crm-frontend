@@ -172,7 +172,7 @@ const guides: (Guide & { pattern: string; roles?: Role[] })[] = [
     intro: 'The accountant’s day on one screen, laid out like the paper register.',
     points: [
       '“Waiting for you” lists technicians’ cash handovers and staff expense claims. Count & take checks a handover and puts the cash in the office (or the bank) in one step.',
-      'Bill payment, Other money received, Expense paid and Cash ↔ bank record anything for the day on screen.',
+      'Add money and Add expense record anything for the day on screen.',
       'Received and Paid each have a Cash and a Bank / UPI column. A technician’s cash counts on the day the customer paid.',
       'At the end of the day, Count cash and close locks the day’s office entries.',
     ],

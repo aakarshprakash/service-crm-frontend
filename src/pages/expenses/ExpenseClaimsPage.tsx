@@ -3,8 +3,8 @@ import { MoneyOutTabs } from '@/pages/accounts/accountsTabs';
 import { ClaimsPanel } from './ClaimsPanel';
 
 /**
- * Expense claims from technicians and staff. Approving books the expense; claims paid
- * from collected cash were already deducted from the technician's cash close.
+ * Expense claims from technicians and staff. Approving books the expense; a technician's
+ * expense also comes off what they hand over.
  */
 export default function ExpenseClaimsPage() {
   return (

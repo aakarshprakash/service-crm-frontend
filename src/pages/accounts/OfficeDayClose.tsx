@@ -19,6 +19,8 @@ export interface OfficeClose {
   from_bank: number;
   cash_expenses: number;
   to_bank: number;
+  /** Cash paid to technicians out of the drawer. */
+  advances?: number;
   expected_cash: number;
   counted_cash: number;
   difference: number;
@@ -28,7 +30,7 @@ export interface OfficeClose {
   reopenable: boolean;
 }
 
-type Flows = Pick<OfficeClose, 'counter_receipts' | 'other_income' | 'from_technicians' | 'from_bank' | 'cash_expenses' | 'to_bank'>;
+type Flows = Pick<OfficeClose, 'counter_receipts' | 'other_income' | 'from_technicians' | 'from_bank' | 'cash_expenses' | 'to_bank' | 'advances'>;
 
 interface Preview {
   date: string;
@@ -56,6 +58,7 @@ const STEPS: { key: keyof Flows; label: string; sign: '+' | '−' }[] = [
   { key: 'from_bank', label: 'Taken out of the bank', sign: '+' },
   { key: 'cash_expenses', label: 'Paid out in cash', sign: '−' },
   { key: 'to_bank', label: 'Put in the bank', sign: '−' },
+  { key: 'advances', label: 'Paid to technicians', sign: '−' },
 ];
 
 /** "₹10.00 short", "₹5.00 extra" or "Matches". */
@@ -153,7 +156,7 @@ function CloseDayDialog({ date, onClose }: { date: string; onClose: () => void }
 
   const start = p?.needs_opening ? (opening === '' ? null : toMinor(opening)) : (p?.opening_cash ?? null);
   const f = p?.flows;
-  const expected = f && start !== null ? start + f.counter_receipts + f.other_income + f.from_technicians + f.from_bank - f.cash_expenses - f.to_bank : null;
+  const expected = f && start !== null ? start + f.counter_receipts + f.other_income + f.from_technicians + f.from_bank - f.cash_expenses - f.to_bank - (f.advances ?? 0) : null;
   const diff = expected !== null && counted !== '' ? toMinor(counted) - expected : null;
 
   const m = useApiMutation(
@@ -206,7 +209,7 @@ function CloseDayDialog({ date, onClose }: { date: string; onClose: () => void }
                   <p className="mt-1 text-sm tabular-nums text-slate-600">
                     Today so far: <span className="text-emerald-700">+ {money(f.counter_receipts + f.other_income + f.from_technicians + f.from_bank)} came in</span>
                     {' · '}
-                    <span className="text-red-700">− {money(f.cash_expenses + f.to_bank)} went out</span>
+                    <span className="text-red-700">− {money(f.cash_expenses + f.to_bank + (f.advances ?? 0))} went out</span>
                   </p>
                 </>
               ) : (

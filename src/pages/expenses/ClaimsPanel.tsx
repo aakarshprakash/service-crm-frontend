@@ -18,17 +18,18 @@ const STATUSES: { value: Status; label: string }[] = [
   { value: 'rejected', label: 'Rejected' },
   { value: 'all', label: 'All' },
 ];
-const PAID_FROM = { cash_in_hand: 'From collected cash', own_money: 'Own money · reimburse' } as const;
-const FILTER_KEYS = ['user_id', 'category_id', 'paid_from', 'from', 'to'];
+const FILTER_KEYS = ['user_id', 'category_id', 'from', 'to'];
 
 /**
  * Expense claims with the office's decisions on them: approve, reject, or revert an approval. Used on the
- * Expenses screen (everyone's claims) and on Cash from technicians (technicians only), since a claim paid
- * from collected cash is taken off what the technician hands over.
+ * Expenses screen (everyone's claims) and on Cash from technicians (technicians only), since a technician's
+ * expense is taken off what they hand over.
  */
 export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) {
-  const list = useListQuery<ExpenseClaim>('expense-claims', '/expense-claims', { status: 'pending' }, ({ view, ...f }) => ({
+  const list = useListQuery<ExpenseClaim>('expense-claims', '/expense-claims', { status: 'pending' }, ({ view, claim, ...f }) => ({
     ...f,
+    // ?claim= comes from a notification: show just that claim.
+    id: claim,
     tab: undefined,
     status: f.status === 'all' ? undefined : f.status,
     role: technicians ? 'technician' : undefined,
@@ -43,7 +44,8 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
   const [editing, setEditing] = useState<ExpenseClaim | null>(null);
   const f = list.filters;
   const status = (f.status ?? 'pending') as Status;
-  const totals = (list.data?.meta as { totals?: Totals } | undefined)?.totals;
+  // With a single claim on screen the totals would be that claim's alone, so they are left out.
+  const totals = f.claim ? undefined : (list.data?.meta as { totals?: Totals } | undefined)?.totals;
   const filtered = FILTER_KEYS.some((k) => f[k]);
   const person = technicians ? 'technician' : 'staff member';
 
@@ -60,7 +62,7 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
                 role="radio"
                 aria-checked={status === s.value}
                 {...segmentFocus(status === s.value, i, true)}
-                onClick={() => list.setFilter('status', s.value)}
+                onClick={() => list.setFilters({ status: s.value, claim: null })}
                 className={segmentItem(status === s.value)}
               >
                 <SegmentTick on={status === s.value} />
@@ -107,11 +109,6 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
             </option>
           ))}
         </Select>
-        <Select value={f.paid_from ?? ''} onChange={(e) => list.setFilter('paid_from', e.target.value)} className="sm:w-44" aria-label="Paid from">
-          <option value="">Paid from: any</option>
-          <option value="cash_in_hand">From collected cash</option>
-          <option value="own_money">Own money (reimburse)</option>
-        </Select>
         <label className="flex items-center gap-2 text-sm text-slate-500">
           From
           <Input type="date" value={f.from ?? ''} max={f.to || undefined} onChange={(e) => list.setFilter('from', e.target.value)} className="sm:w-36" />
@@ -126,6 +123,14 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
           </Button>
         )}
       </FilterBar>
+      {f.claim && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-200 bg-brand-50 px-4 py-2.5 text-sm text-slate-700">
+          <span>Showing the claim from your notification.</span>
+          <Button size="sm" variant="secondary" onClick={() => list.setFilters({ claim: null, status: null })}>
+            Show all claims
+          </Button>
+        </div>
+      )}
       {f.view === 'staff' ? (
         <PersonGroups claims={list.data?.data} loading={list.isFetching} onDecide={(claim, action) => setDeciding({ claim, action })} onApproveAll={setApprovingGroup} onRevert={setReverting} onEdit={setEditing} />
       ) : (
@@ -134,8 +139,8 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
           loading={list.isFetching}
           empty={
             <EmptyState
-              title={filtered ? 'No claims match these filters' : status === 'pending' ? 'No claims waiting' : 'No claims'}
-              message={filtered ? 'Try a wider date range or clear the filters.' : `Each ${person} adds expenses from the mobile app (My cash → Expenses).`}
+              title={f.claim ? 'This claim is no longer here' : filtered ? 'No claims match these filters' : status === 'pending' ? 'No claims waiting' : 'No claims'}
+              message={f.claim ? 'It may have been withdrawn or deleted.' : filtered ? 'Try a wider date range or clear the filters.' : `Each ${person} adds expenses from the mobile app (My cash → Expenses).`}
             />
           }
           columns={[
@@ -148,7 +153,7 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
                   <Avatar name={c.user?.name ?? '?'} className="hidden sm:inline-flex" />
                   <span className="min-w-0 max-w-[13rem]">
                     <span className="block truncate font-medium text-slate-900" title={c.user?.name}>{c.user?.name}</span>
-                    <PaidFrom claim={c} />
+                    <Handover claim={c} />
                   </span>
                 </span>
               ),
@@ -214,12 +219,12 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
   );
 }
 
-/** How it was paid, and for collected cash the handover it was taken off (or that it is still to come). */
-function PaidFrom({ claim }: { claim: ExpenseClaim }) {
-  if (claim.paid_from === 'own_money') return <span className="block text-xs text-slate-500">{PAID_FROM.own_money}</span>;
+/** For a technician's expense, the handover it was taken off (or that it is still to come). */
+function Handover({ claim }: { claim: ExpenseClaim }) {
+  if (claim.paid_from === 'own_money') return null;
   return (
     <span className="block text-xs text-slate-500">
-      Collected cash ·{' '}
+      Off the{' '}
       {claim.cash_close ? (
         <Link to={`/accounts/cash-close/${claim.cash_close.id}`} className="text-brand-700 hover:underline">
           handover {date(claim.cash_close.close_date)}
@@ -322,7 +327,6 @@ function PersonGroups({ claims, loading, onDecide, onApproveAll, onRevert, onEdi
                           {c.job.crm_call_id}
                         </Link>
                       )}
-                      <span className="ml-2 text-xs text-slate-500">{c.paid_from === 'cash_in_hand' ? 'From collected cash' : 'Own money'}</span>
                     </p>
                     {c.description && <p className="truncate text-xs text-slate-500">{c.description}</p>}
                   </div>

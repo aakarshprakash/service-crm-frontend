@@ -1,11 +1,14 @@
-import { AlertTriangle, Check, ImageIcon, X } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { Check, ImageIcon, Minus, Pencil, Plus, Trash2, Undo2, X } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
-import { date, money } from '@/lib/format';
+import { date, money, totalsByMethod } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { CashSummary } from '@/lib/types';
-import { Button } from '@/components/ui';
-import { StatusBadge } from '@/components/domain';
+import type { CashAdvanceRow, CashSummary } from '@/lib/types';
+import { Badge, Button } from '@/components/ui';
+import { MethodLabel } from '@/components/domain';
 import type { ClaimToDecide } from '@/pages/expenses/claimDialogs';
+import { DeleteExpenseDialog, ExpenseDialog } from '@/pages/expenses/ExpensesPage';
 
 export interface Decision {
   claim: ClaimToDecide;
@@ -13,31 +16,240 @@ export interface Decision {
 }
 
 type Claim = CashSummary['expense_claims'][number];
+type OfficeExpense = NonNullable<CashSummary['office_expenses']>[number];
 
-/** Totals of the claims paid from the collected cash, split by whether the office has decided them. */
+export interface OfficeChange {
+  expense: OfficeExpense;
+  action: 'edit' | 'delete';
+}
+
+/** Edit or delete an expense the office entered for them, with the same form as the Expenses page. */
+export function OfficeChangeDialog({ change: { expense, action }, onClose }: { change: OfficeChange; onClose: () => void }) {
+  const row = { ...expense, category: expense.category && expense.expense_category_id ? { id: expense.expense_category_id, name: expense.category } : null };
+  return action === 'edit' ? <ExpenseDialog expense={row} onClose={onClose} /> : <DeleteExpenseDialog expense={row} onClose={onClose} />;
+}
+
+const sum = (rows: { amount: number }[]) => rows.reduce((n, r) => n + r.amount, 0);
+
+/** Totals of their expense claims, split by whether the office has decided them. */
 export function claimTotals(summary: CashSummary) {
   const claims = summary.expense_claims ?? [];
   const pending = claims.filter((c) => c.status === 'pending');
   return {
     pending,
-    pendingTotal: pending.reduce((n, c) => n + c.amount, 0),
-    approvedTotal: claims.filter((c) => c.status === 'approved').reduce((n, c) => n + c.amount, 0),
+    pendingTotal: sum(pending),
+    approvedTotal: sum(claims.filter((c) => c.status === 'approved')),
   };
 }
 
-/**
- * The expense claims paid from the collected cash. The office approves or rejects every pending one before it
- * closes on a technician's behalf or takes the cash in, so those come first, with the buttons to decide them.
- */
-export function CashExpenseList({ summary, closeId, onDecide }: { summary: CashSummary; closeId: number | null; onDecide: (d: Decision) => void }) {
-  const { can } = useAuth();
-  const claims = summary.expense_claims ?? [];
-  if (!claims.length) return null;
-  const { pending, pendingTotal } = claimTotals(summary);
-  const decided = claims.filter((c) => c.status !== 'pending');
-  const canDecide = can('expenses.manage');
+interface Handlers {
+  summary: CashSummary;
+  closeId: number | null;
+  onDecide: (d: Decision) => void;
+  onRevert: (claim: ClaimToDecide) => void;
+  /** Remove a payment entered by mistake (only one no close has taken in). */
+  onRemoveAdvance?: (a: CashAdvanceRow) => void;
+  onOfficeChange?: (c: OfficeChange) => void;
+  folds: Folds;
+}
 
-  const toDecide = (c: Claim): ClaimToDecide => ({
+/** Whether there is anything to list beside the totals; the popup widens to two columns when there is. */
+export function hasSettlementDetails(summary?: CashSummary) {
+  return !!summary && !!(summary.payments?.length || summary.expense_claims?.length || summary.office_expenses?.length || summary.advance_rows?.length);
+}
+
+/**
+ * The settlement popup's layout. With details to show, the totals and the entry fields sit on the left, staying
+ * in view while the details scroll on the right. On a narrow screen everything stacks: totals, details, fields.
+ * The same elements are rendered either way, so a field keeps focus when the details arrive.
+ */
+export function SettlementLayout({ totals, details, fields }: { totals: React.ReactNode; details: React.ReactNode; fields?: React.ReactNode }) {
+  const wide = !!details;
+  return (
+    <div className={cn('flex flex-col gap-4', wide && 'lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-x-8')}>
+      <div className={cn('contents', wide && 'lg:sticky lg:top-0 lg:-m-1 lg:flex lg:max-h-[calc(92vh-11rem)] lg:flex-col lg:gap-4 lg:overflow-y-auto lg:p-1')}>
+        <div className="order-1 shrink-0 space-y-4">{totals}</div>
+        <div className="order-3 shrink-0 space-y-4 empty:hidden">{fields}</div>
+      </div>
+      {wide && <div className="order-2 min-w-0">{details}</div>}
+    </div>
+  );
+}
+
+export interface SlipLine {
+  label: string;
+  amount: number;
+  minus?: boolean;
+}
+
+/**
+ * The cash slip: how the amount is arrived at, line by line, and below the tear line what actually changes hands:
+ * what to take from them, or what the office owes them.
+ */
+export function CashSlip({ name, lines, expected, undecided, note, owedHint }: { name: string; lines: SlipLine[]; expected: number; undecided: number; note?: SlipLine; owedHint?: string }) {
+  const owes = !undecided && expected < 0;
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 text-sm">
+      <dl className="space-y-1.5 bg-slate-50 px-5 py-4">
+        {lines.map((l) => (
+          <Line key={l.label} {...l} />
+        ))}
+      </dl>
+      <div className={cn('border-t-2 border-dashed border-slate-300 px-5 py-4', owes && 'bg-amber-50')} aria-live="polite">
+        <p className="text-slate-600">{owes ? `Office owes ${name}` : !undecided && !expected ? `Nothing to take from ${name}` : `Take from ${name}`}</p>
+        {undecided ? (
+          <p className="mt-1 text-base font-semibold text-amber-800">
+            Decide {undecided === 1 ? 'their expense' : `their ${undecided} expenses`} first
+          </p>
+        ) : (
+          <p className={cn('mt-0.5 text-3xl font-semibold tabular-nums tracking-tight', owes ? 'text-amber-900' : 'text-navy-900')}>{money(Math.abs(expected))}</p>
+        )}
+        {owes && <p className="mt-1 text-amber-900">{owedHint ?? 'Nothing to take. Pay them now, or carry it forward to their next hand-over.'}</p>}
+        {note && (
+          <dl className="mt-3 border-t border-slate-100 pt-2">
+            <Line {...note} />
+          </dl>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Line({ label, amount, minus }: SlipLine) {
+  return (
+    <div className="flex items-baseline justify-between gap-4">
+      <dt className="text-slate-600">{label}</dt>
+      <dd className={cn('shrink-0 tabular-nums', minus ? 'text-red-700' : 'text-slate-900')}>
+        {minus ? '− ' : ''}
+        {money(amount)}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * Everything behind a technician's settlement, in the popup where it is settled. Their expenses come first (one
+ * waiting changes the amount), then what the office paid them, then the receipts for reference.
+ */
+export function SettlementDetails(props: Handlers) {
+  return (
+    <div className="space-y-4 text-sm">
+      <ClaimList {...props} />
+      <PaidList summary={props.summary} folds={props.folds} onRemove={props.onRemoveAdvance} />
+      <OfficeExpenseList summary={props.summary} folds={props.folds} onChange={props.onOfficeChange} />
+      <ReceiptList summary={props.summary} folds={props.folds} />
+    </div>
+  );
+}
+
+/** The hand-over amount, or what the office owes when they spent more than they held. */
+export function DueAmount({ expected }: { expected: number }) {
+  if (expected >= 0) return <>{money(expected)}</>;
+  return <span className="text-amber-800">Nothing · office owes {money(-expected)}</span>;
+}
+
+/** One set of columns for every row, so amounts and buttons line up from section to section. */
+const ROW = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_6.5rem_9.5rem]';
+const AMOUNT = 'text-right font-medium tabular-nums text-slate-900';
+const ACTIONS = 'col-span-2 flex items-center justify-end gap-1 empty:hidden sm:col-span-1 sm:empty:flex';
+
+/**
+ * Which sections of the popup are open. Held by the screen that owns the popup, because the popup is taken down
+ * while an expense is decided or edited, and what was open should still be open afterwards.
+ */
+export function useFolds() {
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
+  return { chosen, set: (id: string, open: boolean) => setChosen((s) => ({ ...s, [id]: open })) };
+}
+
+type Folds = ReturnType<typeof useFolds>;
+
+interface SectionProps {
+  id: string;
+  folds: Folds;
+  title: string;
+  total: string;
+  hint?: string;
+  /** Stays visible while the section is closed. */
+  summary?: React.ReactNode;
+  startOpen?: boolean;
+  children: React.ReactNode;
+}
+
+function Section({ id, folds, title, total, hint, summary, startOpen = false, children }: SectionProps) {
+  const open = folds.chosen[id] ?? startOpen;
+  const Icon = open ? Minus : Plus;
+  return (
+    <section>
+      <div className="border-b-2 border-navy-900 px-3 pb-2">
+        <h3 className="text-sm font-semibold text-navy-900">
+          <button type="button" aria-expanded={open} onClick={() => folds.set(id, !open)} className="flex w-full items-center justify-between gap-4 rounded py-1 text-left">
+            <span className="inline-flex items-center gap-2">
+              <Icon className="h-4 w-4 shrink-0 text-brand-700" aria-hidden />
+              {title}
+            </span>
+            <span className="shrink-0 tabular-nums">{total}</span>
+          </button>
+        </h3>
+        {open && hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
+        {summary}
+      </div>
+      {open && <ul className="divide-y divide-slate-100">{children}</ul>}
+    </section>
+  );
+}
+
+const METHOD_TONE = { cash: 'green', upi: 'violet', cheque: 'amber', bank_transfer: 'sky' } as const;
+
+function MethodBadge({ method, amount }: { method: string; amount?: number }) {
+  return (
+    <Badge tone={METHOD_TONE[method as keyof typeof METHOD_TONE] ?? 'blue'}>
+      <MethodLabel method={method} />
+      {amount !== undefined && <strong className="tabular-nums">{money(amount)}</strong>}
+    </Badge>
+  );
+}
+
+function ReceiptList({ summary, folds }: { summary: CashSummary; folds: Folds }) {
+  const rows = summary.payments ?? [];
+  if (!rows.length) return null;
+  return (
+    <Section
+      id="received"
+      folds={folds}
+      title={`Money received (${rows.length})`}
+      total={money(sum(rows))}
+      hint={rows.some((p) => p.method !== 'cash' && p.method !== 'cheque') ? 'Only cash and cheques are handed over. UPI and bank payments are listed to check.' : undefined}
+      summary={
+        <p className="mt-1.5 flex flex-wrap gap-1.5">
+          {totalsByMethod(rows).map(([method, amount]) => (
+            <MethodBadge key={method} method={method} amount={amount} />
+          ))}
+        </p>
+      }
+    >
+      {rows.map((p) => (
+        <li key={p.id} className={ROW}>
+          <div className="min-w-0">
+            <p className="truncate text-slate-900">{p.customer ?? p.invoice_number ?? 'Receipt'}</p>
+            <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
+              <span>{date(p.paid_at)}</span>
+              {p.call_id && <NewTab to={p.job_id ? `/jobs/${p.job_id}` : null}>{p.call_id}</NewTab>}
+              {p.receipt_number && <NewTab to={p.invoice_id ? `/invoices/${p.invoice_id}` : null}>{p.receipt_number}</NewTab>}
+            </p>
+          </div>
+          <span className={AMOUNT}>{money(p.amount)}</span>
+          <span className="col-span-2 sm:col-span-1 sm:text-right">
+            <MethodBadge method={p.method} />
+          </span>
+        </li>
+      ))}
+    </Section>
+  );
+}
+
+function toDecide(summary: CashSummary, c: Claim, closeId: number | null): ClaimToDecide {
+  return {
     id: c.id,
     claim_date: c.claim_date,
     amount: c.amount,
@@ -47,59 +259,174 @@ export function CashExpenseList({ summary, closeId, onDecide }: { summary: CashS
     cash_close_id: closeId,
     user: summary.technician,
     category: c.category ? { id: 0, name: c.category } : null,
-  });
+  };
+}
 
-  const row = (c: Claim) => (
-    <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
-      <div className="min-w-0 flex-1 basis-40">
+function ClaimRow({ claim: c, target, onDecide, onRevert }: { claim: Claim; target: ClaimToDecide } & Pick<Handlers, 'onDecide' | 'onRevert'>) {
+  const { can } = useAuth();
+  const canDecide = can('expenses.manage');
+  const waiting = c.status === 'pending';
+  return (
+    <li className={cn(ROW, waiting && 'bg-amber-50/70')}>
+      <div className="min-w-0">
         <p className="text-slate-900">{c.category ?? 'Expense'}</p>
-        <p className="text-xs text-slate-500">
-          {[date(c.claim_date), c.call_id, c.description].filter(Boolean).join(' · ')}
-          {c.receipt_url && (
-            <a href={c.receipt_url} target="_blank" rel="noopener noreferrer" className="ml-1.5 inline-flex items-center gap-0.5 text-brand-700 hover:underline">
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
+          <span>{date(c.claim_date)}</span>
+          {c.paid_by && (
+            <span>
+              Paid by <MethodLabel method={c.paid_by} />
+            </span>
+          )}
+          {c.call_id && <NewTab to={c.job_id ? `/jobs/${c.job_id}` : null}>{c.call_id}</NewTab>}
+          {c.receipt_url ? (
+            <a href={c.receipt_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline">
               <ImageIcon className="h-3 w-3" aria-hidden /> Receipt
             </a>
+          ) : (
+            <span>No receipt photo</span>
           )}
         </p>
+        {c.description && <p className="mt-0.5 text-xs text-slate-600">{c.description}</p>}
       </div>
-      <StatusBadge status={c.status} />
-      <span className="tabular-nums text-slate-900">{money(c.amount)}</span>
-      {c.status === 'pending' && canDecide && (
-        <div className="flex gap-1">
-          <Button size="sm" variant="success" icon={<Check className="h-3.5 w-3.5" />} onClick={() => onDecide({ claim: toDecide(c), action: 'approve' })}>
-            Approve
-          </Button>
-          <Button size="sm" variant="ghost" className="text-red-600" aria-label={`Reject the ${money(c.amount)} claim`} onClick={() => onDecide({ claim: toDecide(c), action: 'reject' })}>
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-      )}
+      <span className={AMOUNT}>{money(c.amount)}</span>
+      <div className={ACTIONS}>
+        {waiting ? (
+          canDecide ? (
+            <>
+              <Button size="sm" variant="success" icon={<Check className="h-3.5 w-3.5" />} onClick={() => onDecide({ claim: target, action: 'approve' })}>
+                Approve
+              </Button>
+              <Button size="sm" variant="ghost" className="text-red-600" title="Reject" aria-label={`Reject the ${money(c.amount)} claim`} onClick={() => onDecide({ claim: target, action: 'reject' })}>
+                <X className="h-4 w-4" />
+              </Button>
+            </>
+          ) : (
+            <span className="text-xs font-medium text-amber-800">Waiting for approval</span>
+          )
+        ) : (
+          <>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-accent-700">
+              <Check className="h-3.5 w-3.5" aria-hidden /> Approved
+            </span>
+            {canDecide && (
+              <Button size="sm" variant="ghost" icon={<Undo2 className="h-3.5 w-3.5" />} onClick={() => onRevert(target)}>
+                Revert
+              </Button>
+            )}
+          </>
+        )}
+      </div>
     </li>
   );
+}
 
+/** Their expenses, those waiting first so they are in view without scrolling. Each approved one comes off the hand-over. */
+function ClaimList({ summary, closeId, folds, onDecide, onRevert }: Handlers) {
+  const rows = [...(summary.expense_claims ?? [])].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending'));
+  if (!rows.length) return null;
+  const waiting = sum(rows.filter((c) => c.status === 'pending'));
+  // One waiting blocks the hand-over, so the section starts open, and stays open once the last one is decided.
+  const decide = (d: Decision) => {
+    folds.set('expenses', true);
+    onDecide(d);
+  };
   return (
-    <div className="space-y-3 text-sm">
-      {!!pending.length && (
-        <div className="overflow-hidden rounded-lg border border-amber-300">
-          <p className="flex gap-2 bg-amber-50 px-3 py-2 text-amber-900">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            <span>
-              <strong>
-                {pending.length === 1 ? 'An expense claim' : `${pending.length} expense claims`} of {money(pendingTotal)} {pending.length === 1 ? 'is' : 'are'} waiting for approval.
-              </strong>{' '}
-              {summary.technician.name} paid {pending.length === 1 ? 'it' : 'them'} from the collected cash. {canDecide ? 'Approve or reject' : 'Ask an accountant to approve or reject'} before taking the cash: an approved claim is taken off the
-              amount, a rejected one stays to be handed over.
+    <Section
+      id="expenses"
+      folds={folds}
+      startOpen={!!waiting}
+      title={`Expenses (${rows.length})`}
+      total={money(sum(rows))}
+      hint={`${waiting ? `${money(waiting)} to decide` : 'All decided'}. Approved expenses come off what they hand over.`}
+    >
+      {rows.map((c) => (
+        <ClaimRow key={c.id} claim={c} target={toDecide(summary, c, closeId)} onDecide={decide} onRevert={onRevert} />
+      ))}
+    </Section>
+  );
+}
+
+/** What the office entered on Expenses for this technician. Listed so it isn't approved or paid a second time. */
+function OfficeExpenseList({ summary, folds, onChange }: { summary: CashSummary; folds: Folds; onChange?: (c: OfficeChange) => void }) {
+  const rows = summary.office_expenses ?? [];
+  if (!rows.length) return null;
+  return (
+    <Section id="entered" folds={folds} title={`Entered on Expenses for them (${rows.length})`} total={money(sum(rows))} hint="Given by the office, so added to what they hand over. Their bills come off it.">
+      {rows.map((e) => (
+        <li key={e.id} className={ROW}>
+          <div className="min-w-0">
+            <p className="text-slate-900">{e.category ?? 'Expense'}</p>
+            <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
+              <span>{date(e.expense_date)}</span>
+              {e.paid_to && <span>{e.paid_to}</span>}
+              {e.description && <span>{e.description}</span>}
+            </p>
+          </div>
+          <span className={AMOUNT}>{money(e.amount)}</span>
+          <div className={ACTIONS}>
+            <span className="text-xs text-slate-500">
+              <MethodLabel method={e.payment_method} />
             </span>
-          </p>
-          <ul className="divide-y divide-amber-100 border-t border-amber-200">{pending.map(row)}</ul>
-        </div>
-      )}
-      {!!decided.length && (
-        <div className={cn('overflow-hidden rounded-lg border border-slate-200')}>
-          <p className="border-b border-slate-100 bg-slate-50 px-3 py-2 font-medium text-slate-700">Approved expenses paid from the cash</p>
-          <ul className="divide-y divide-slate-100">{decided.map(row)}</ul>
-        </div>
-      )}
-    </div>
+            {onChange && !e.locked && (
+              <>
+                <Button size="sm" variant="ghost" title="Edit" aria-label={`Edit the ${money(e.amount)} expense`} onClick={() => onChange({ expense: e, action: 'edit' })}>
+                  <Pencil className="h-4 w-4" />
+                </Button>
+                <Button size="sm" variant="ghost" className="text-red-600" title="Delete" aria-label={`Delete the ${money(e.amount)} expense`} onClick={() => onChange({ expense: e, action: 'delete' })}>
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </>
+            )}
+          </div>
+        </li>
+      ))}
+    </Section>
+  );
+}
+
+const PAID_METHOD: Record<CashAdvanceRow['method'], string> = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank transfer', cheque: 'Cheque' };
+
+/** Money the office paid them, for job expenses or to settle what it owed: it counts on their balance. */
+function PaidList({ summary, folds, onRemove }: { summary: CashSummary; folds: Folds; onRemove?: (a: CashAdvanceRow) => void }) {
+  const rows = summary.advance_rows ?? [];
+  if (!rows.length) return null;
+  return (
+    <Section id="paid" folds={folds} title={`Paid to ${summary.technician.name} (${rows.length})`} total={money(sum(rows))} hint="Added to what they hold. Their expenses come off it.">
+      {rows.map((a) => (
+        <li key={a.id} className={ROW}>
+          <div className="min-w-0">
+            <p className="text-slate-900">{a.note || 'Paid by the office'}</p>
+            <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
+              <span>{date(a.given_on)}</span>
+              {a.given_by && <span>by {a.given_by}</span>}
+              {a.reference_no && <span>{a.reference_no}</span>}
+            </p>
+          </div>
+          <span className={AMOUNT}>{money(a.amount)}</span>
+          <div className={ACTIONS}>
+            <span className="text-xs text-slate-500">{PAID_METHOD[a.method]}</span>
+            {onRemove && !a.in_close && (
+              <Button size="sm" variant="ghost" className="text-red-600" title="Remove" aria-label={`Remove the ${money(a.amount)} payment`} onClick={() => onRemove(a)}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+        </li>
+      ))}
+    </Section>
+  );
+}
+
+/** Amounts of their expenses still waiting. */
+export function waitingAmounts(summary: CashSummary) {
+  return (summary.expense_claims ?? []).filter((c) => c.status === 'pending').map((c) => c.amount);
+}
+
+function NewTab({ to, children }: { to: string | null; children: React.ReactNode }) {
+  if (!to) return <span>{children}</span>;
+  return (
+    <Link to={to} target="_blank" rel="noopener noreferrer" className="text-brand-700 hover:underline">
+      {children}
+    </Link>
   );
 }

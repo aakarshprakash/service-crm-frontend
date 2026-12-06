@@ -212,7 +212,7 @@ export default function AccountsOverview() {
 }
 
 /** Record payment: pick the unpaid bill the customer is paying, then the usual payment form. */
-export function PaymentPicker({ onClose }: { onClose: () => void }) {
+function PaymentPicker({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<Invoice | null>(null);

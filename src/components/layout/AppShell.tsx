@@ -10,6 +10,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { api, setToken } from '@/lib/api';
 import { relative } from '@/lib/format';
 import { useMyNotifications, useOnline } from '@/lib/hooks';
+import { notificationPath } from '@/lib/notificationLink';
 import { cn, getPosition } from '@/lib/utils';
 import type { NotificationItem } from '@/lib/types';
 import { Avatar, Button, SearchInput, Spinner, toast } from '@/components/ui';
@@ -707,7 +708,7 @@ function NotificationBell() {
   const ref = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const { data } = useMyNotifications();
   const unread = (data?.meta.unread as number) ?? 0;
 
@@ -742,13 +743,8 @@ function NotificationBell() {
 
   const openItem = (n: NotificationItem) => {
     setOpen(false);
-    const jobId = n.data?.job_id as number | undefined;
-    if (jobId) navigate(user?.role === 'technician' ? `/tech/jobs/${jobId}` : `/jobs/${jobId}`);
-    else if (n.type === 'low_stock') navigate('/inventory?tab=stock&low_stock=1');
-    else if (n.type === 'export_ready') navigate('/reports?exports=1');
-    else if (n.type === 'asset_issued') navigate(user?.role === 'technician' ? '/tech' : `/assets/${n.data?.asset_id}`);
-    else if (n.type === 'leave_requested') navigate('/hr/leave');
-    else if (n.type === 'leave_decided') navigate(user?.role === 'technician' ? '/tech/me' : '/me');
+    const path = notificationPath(n, { role: user?.role, can });
+    if (path) navigate(path);
     api.post('/notifications/read', { ids: [n.id] }).then(() => qc.invalidateQueries({ queryKey: ['my-notifications'] })).catch(() => toast.error(t('notifications.updateFailed')));
   };
   openRef.current = openItem;

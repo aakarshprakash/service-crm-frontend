@@ -11,6 +11,7 @@ import { Button, Card, DataTable, Field, Input, Modal, PageHeader, QueryState, S
 import { MethodLabel, StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
 import { TakeCashDialog } from './DailyDesk';
+import { PayTechnicianDialog } from './PayTechnicianDialog';
 import { RevertButton, RevertHandoverDialog } from './RevertHandover';
 
 /** The close, and whether it is the technician's latest (cash is taken in against the latest one). */
@@ -19,11 +20,12 @@ type Close = CashClose & { is_latest?: boolean; latest_close_date?: string | nul
 export default function CashCloseDetail() {
   const { id } = useParams();
   const q = useQuery({ queryKey: ['cash-close', id], queryFn: () => api.get<Envelope<{ close: Close; payments: CashSummary['payments'] }>>(`/accounts/cash-close/${id}`).then((r) => r.data) });
-  const [dialog, setDialog] = useState<'take' | 'deposit' | 'revert' | null>(null);
+  const [dialog, setDialog] = useState<'take' | 'deposit' | 'revert' | 'pay' | null>(null);
   const { can } = useAuth();
   const navigate = useNavigate();
   const c = q.data?.close;
-  const techMismatch = c && c.amount_confirmed !== c.expected_in_hand;
+  const due = Math.max(0, c?.expected_in_hand ?? 0);
+  const techMismatch = c && c.amount_confirmed !== due;
 
   return (
     <QueryState loading={q.isLoading} error={q.error} onRetry={q.refetch}>
@@ -56,6 +58,12 @@ export default function CashCloseDetail() {
                     <RevertButton size="md" onClick={() => setDialog('revert')} />
                   </Hint>
                 )}
+                {/* Carried forward when it was checked: pay it now and this handover reads settled. */}
+                {c.verified_at && c.closing_balance < 0 && c.is_latest !== false && can('expenses.manage') && (
+                  <Button icon={<HandCoins className="h-4 w-4" />} onClick={() => setDialog('pay')}>
+                    Pay {money(-c.closing_balance)}
+                  </Button>
+                )}
                 {c.status === 'verified' && c.closing_balance > 0 && c.is_latest !== false && (
                   <Hint text="The count is saved but the cash stayed with the technician. Record it here when it reaches the office or the bank.">
                     <Button variant="secondary" icon={<Landmark className="h-4 w-4" />} onClick={() => setDialog('deposit')}>
@@ -71,7 +79,7 @@ export default function CashCloseDetail() {
             <div className="mb-6 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
               <AlertTriangle className="h-5 w-5 shrink-0" />
               <div>
-                Technician declared <strong>{money(c.amount_confirmed)}</strong> against an expected <strong>{money(c.expected_in_hand)}</strong> (difference {money(c.amount_confirmed - c.expected_in_hand)}).
+                Technician declared <strong>{money(c.amount_confirmed)}</strong> against an expected <strong>{money(due)}</strong> (difference {money(c.amount_confirmed - due)}).
                 {c.technician_remarks && <p className="mt-1">Remark: “{c.technician_remarks}”</p>}
               </div>
             </div>
@@ -83,13 +91,14 @@ export default function CashCloseDetail() {
                 <Line k="Opening (carried forward)" v={c.opening_balance} />
                 <Line k="Cash collected" v={c.total_cash_collected} />
                 <Line k="Cheques collected" v={c.total_cheque_collected} />
-                {!!c.total_expenses && <Line k="Spent from it (expense claims)" v={-c.total_expenses} />}
+                {!!c.total_advances && <Line k="Paid by the office" v={c.total_advances} />}
+                {!!c.total_expenses && <Line k="Expenses" v={-c.total_expenses} />}
                 <Line k="Expected in hand" v={c.expected_in_hand} strong />
                 <Line k="Declared by technician" v={c.amount_confirmed} />
                 <Line k="Verified count" v={c.amount_verified} />
                 <Line k="Discrepancy" v={c.discrepancy_amount} red={c.discrepancy_amount !== 0} />
                 <Line k="Deposited" v={c.total_deposited} />
-                <Line k="Carry forward" v={c.closing_balance} strong />
+                {c.closing_balance < 0 ? <Line k="Office owes them" v={-c.closing_balance} strong /> : <Line k="Carry forward" v={c.closing_balance} strong />}
                 <div className="border-t border-slate-100 pt-2 text-xs text-slate-500">UPI / bank received (no hand-over): {money(c.total_digital_collected)}</div>
               </dl>
               {c.discrepancy_remarks && <p className="mt-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Accountant: {c.discrepancy_remarks}</p>}
@@ -149,6 +158,9 @@ export default function CashCloseDetail() {
             </div>
           </div>
 
+          {dialog === 'pay' && c.technician && (
+            <PayTechnicianDialog technician={{ id: c.technician_id, name: c.technician.name }} owed={-c.closing_balance} closeId={c.id} onClose={() => setDialog(null)} />
+          )}
           {dialog === 'take' && (
             <TakeCashDialog close={c} later={c.is_latest === false && c.latest_close_date ? { date: c.latest_close_date, waiting: !!c.latest_waiting } : null} onClose={() => setDialog(null)} />
           )}
