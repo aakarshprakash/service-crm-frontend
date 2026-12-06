@@ -524,6 +524,9 @@ export interface Lookups {
   hard_delete?: boolean;
   /** Bills can be edited right now (Settings → Preferences → Edit invoices). */
   invoice_edit?: boolean;
+  /** Settings → Preferences → Jobs: the office may edit a completed job / set a job's status, with a reason. */
+  job_edit_completed?: boolean;
+  job_manual_status?: boolean;
   tech_app?: { show_leave: boolean; gst_bills?: boolean };
 }
 

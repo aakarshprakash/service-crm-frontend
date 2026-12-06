@@ -59,7 +59,7 @@ interface SettingsData {
     jobs?: {
       require_signature: boolean; require_punch_in?: boolean; age_warning?: number; age_old?: number; age_critical?: number;
       resume_needs_approval?: boolean; auto_close_visits_at?: string | null; tech_hide_closed_after_days?: number;
-      tech_keep_until_feedback?: boolean;
+      tech_keep_until_feedback?: boolean; edit_completed?: boolean; manual_status?: boolean;
     };
     tech_app?: { show_leave?: boolean; gst_bills?: boolean };
   };
@@ -950,6 +950,18 @@ function Preferences({ data }: { data: SettingsData }) {
           desc="A completed job stays in the technician’s list until the Customer Satisfaction Code is entered, the customer rates it on the portal, or the office marks feedback as taken on the job page."
           checked={s.jobs?.tech_keep_until_feedback ?? true}
           onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, tech_keep_until_feedback: v } })}
+        />
+        <SettingRow
+          title="Edit completed jobs"
+          desc="The office can correct a completed job, such as a wrong serial number, without reopening it. A reason is asked for and kept in the job’s activity."
+          checked={!!s.jobs?.edit_completed}
+          onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, edit_completed: v } })}
+        />
+        <SettingRow
+          title="Change a job’s status from the office"
+          desc="Shows Change status on the job page, to set any status, such as completing a job reopened by mistake. A reason is asked for and kept in the job’s activity. The technician and customer are not messaged."
+          checked={!!s.jobs?.manual_status}
+          onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, manual_status: v } })}
         />
         <SettingRow
           title="Leave in the technician app"

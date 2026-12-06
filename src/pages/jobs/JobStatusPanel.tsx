@@ -13,7 +13,7 @@ import { Avatar, Badge, Button } from '@/components/ui';
 import { Hint } from '@/components/tutorial';
 
 export type JobDialog =
-  | 'edit' | 'assign' | 'reschedule' | 'part' | 'cancel' | 'approve-cancel' | 'reject-cancel' | 'reject-resume' | 'followup' | 'model' | 'reopen';
+  | 'edit' | 'assign' | 'reschedule' | 'part' | 'cancel' | 'approve-cancel' | 'reject-cancel' | 'reject-resume' | 'followup' | 'model' | 'reopen' | 'status';
 
 /**
  * Where the job stands, worked out from its status. Checked in this order because the
