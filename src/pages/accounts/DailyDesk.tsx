@@ -11,7 +11,7 @@ import type { CashClose, CashSummary, ExpenseClaim } from '@/lib/types';
 import { Avatar, Button, Field, Input, Modal, Select, Textarea } from '@/components/ui';
 import { AddExpenseDialog, DecideDialog, RevertClaimDialog, type ClaimToDecide } from '@/pages/expenses/claimDialogs';
 import { PAY_KEYS } from './PayTechnicianDialog';
-import { CashSlip, OfficeChangeDialog, SettlementDetails, SettlementLayout, claimTotals, hasSettlementDetails, useFolds, waitingAmounts, type Decision, type OfficeChange } from './CashExpenses';
+import { CashSlip, OfficeChangeDialog, SettlementDetails, SettlementLayout, claimTotals, expenseLines, hasSettlementDetails, useFolds, waitingAmounts, type Decision, type OfficeChange } from './CashExpenses';
 
 const SHOWN = 3;
 
@@ -288,7 +288,7 @@ export function TakeCashDialog({ close: given, later, onClose }: { close: CashCl
                 { label: 'Carried from before', amount: close.opening_balance },
                 { label: 'Cash and cheques collected', amount: close.total_cash_collected + close.total_cheque_collected },
                 ...(close.total_advances ? [{ label: 'Paid by the office', amount: close.total_advances }] : []),
-                ...(spent ? [{ label: 'Expenses', amount: spent, minus: true }] : []),
+                ...expenseLines(spent ?? 0, claims?.pendingTotal ?? 0),
               ]}
               expected={close.expected_in_hand}
               undecided={claims?.pending.length ?? 0}
