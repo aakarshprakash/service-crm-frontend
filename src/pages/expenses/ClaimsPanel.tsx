@@ -26,8 +26,10 @@ const FILTER_KEYS = ['user_id', 'category_id', 'from', 'to'];
  * expense is taken off what they hand over.
  */
 export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) {
-  const list = useListQuery<ExpenseClaim>('expense-claims', '/expense-claims', { status: 'pending' }, ({ view, ...f }) => ({
+  const list = useListQuery<ExpenseClaim>('expense-claims', '/expense-claims', { status: 'pending' }, ({ view, claim, ...f }) => ({
     ...f,
+    // ?claim= comes from a notification: show just that claim.
+    id: claim,
     tab: undefined,
     status: f.status === 'all' ? undefined : f.status,
     role: technicians ? 'technician' : undefined,
@@ -42,7 +44,8 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
   const [editing, setEditing] = useState<ExpenseClaim | null>(null);
   const f = list.filters;
   const status = (f.status ?? 'pending') as Status;
-  const totals = (list.data?.meta as { totals?: Totals } | undefined)?.totals;
+  // With a single claim on screen the totals would be that claim's alone, so they are left out.
+  const totals = f.claim ? undefined : (list.data?.meta as { totals?: Totals } | undefined)?.totals;
   const filtered = FILTER_KEYS.some((k) => f[k]);
   const person = technicians ? 'technician' : 'staff member';
 
@@ -59,7 +62,7 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
                 role="radio"
                 aria-checked={status === s.value}
                 {...segmentFocus(status === s.value, i, true)}
-                onClick={() => list.setFilter('status', s.value)}
+                onClick={() => list.setFilters({ status: s.value, claim: null })}
                 className={segmentItem(status === s.value)}
               >
                 <SegmentTick on={status === s.value} />
@@ -120,6 +123,14 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
           </Button>
         )}
       </FilterBar>
+      {f.claim && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-200 bg-brand-50 px-4 py-2.5 text-sm text-slate-700">
+          <span>Showing the claim from your notification.</span>
+          <Button size="sm" variant="secondary" onClick={() => list.setFilters({ claim: null, status: null })}>
+            Show all claims
+          </Button>
+        </div>
+      )}
       {f.view === 'staff' ? (
         <PersonGroups claims={list.data?.data} loading={list.isFetching} onDecide={(claim, action) => setDeciding({ claim, action })} onApproveAll={setApprovingGroup} onRevert={setReverting} onEdit={setEditing} />
       ) : (
@@ -128,8 +139,8 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
           loading={list.isFetching}
           empty={
             <EmptyState
-              title={filtered ? 'No claims match these filters' : status === 'pending' ? 'No claims waiting' : 'No claims'}
-              message={filtered ? 'Try a wider date range or clear the filters.' : `Each ${person} adds expenses from the mobile app (My cash → Expenses).`}
+              title={f.claim ? 'This claim is no longer here' : filtered ? 'No claims match these filters' : status === 'pending' ? 'No claims waiting' : 'No claims'}
+              message={f.claim ? 'It may have been withdrawn or deleted.' : filtered ? 'Try a wider date range or clear the filters.' : `Each ${person} adds expenses from the mobile app (My cash → Expenses).`}
             />
           }
           columns={[
