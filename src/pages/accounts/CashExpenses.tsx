@@ -84,11 +84,11 @@ export interface SlipLine {
   pending?: boolean;
 }
 
-/** The slip's expense lines: approved ones come off the amount; those still to decide are shown but not counted. */
+/** The slip's expense lines: approved ones come off the amount; those pending approval are shown but not counted. */
 export function expenseLines(approved: number, pending: number): SlipLine[] {
   return [
     ...(approved ? [{ label: 'Expenses approved', amount: approved, minus: true }] : []),
-    ...(pending ? [{ label: 'Expenses to decide (not taken off yet)', amount: pending, pending: true }] : []),
+    ...(pending ? [{ label: 'Expenses pending approval (not taken off yet)', amount: pending, pending: true }] : []),
   ];
 }
 
@@ -330,7 +330,7 @@ function ClaimRow({ claim: c, target, onDecide, onRevert }: { claim: Claim; targ
   );
 }
 
-/** A heading inside a section's list: "To decide (4)  ₹1,447.00". */
+/** A heading inside a section's list: "Pending approval (4)  ₹1,447.00". */
 function GroupHeading({ label, count, amount, tone }: { label: string; count: number; amount: number; tone: 'amber' | 'green' }) {
   return (
     <li className={cn('flex items-center justify-between gap-4 px-3 pb-1.5 pt-3 text-xs font-semibold uppercase tracking-wide', tone === 'amber' ? 'text-amber-800' : 'text-accent-700')}>
@@ -343,7 +343,7 @@ function GroupHeading({ label, count, amount, tone }: { label: string; count: nu
 }
 
 /**
- * Their expenses in two groups: those to decide first, so they are in view without scrolling, then those approved.
+ * Their expenses in two groups: those pending approval first, so they are in view without scrolling, then those approved.
  * Only approved ones come off the hand-over. (Rejected claims are not sent.)
  */
 function ClaimList({ summary, closeId, folds, onDecide, onRevert }: Handlers) {
@@ -352,7 +352,7 @@ function ClaimList({ summary, closeId, folds, onDecide, onRevert }: Handlers) {
   const pending = all.filter((c) => c.status === 'pending');
   const approved = all.filter((c) => c.status !== 'pending');
   const waiting = sum(pending);
-  // One waiting blocks the hand-over, so the section starts open, and stays open once the last one is decided.
+  // The section starts closed; the split shows on its header. Once opened to decide one, it stays open.
   const decide = (d: Decision) => {
     folds.set('expenses', true);
     onDecide(d);
@@ -361,12 +361,21 @@ function ClaimList({ summary, closeId, folds, onDecide, onRevert }: Handlers) {
     <Section
       id="expenses"
       folds={folds}
-      startOpen={!!waiting}
       title={`Expenses (${all.length})`}
       total={money(sum(all))}
-      hint={`Approved ${money(sum(approved))} · to decide ${money(waiting)}. Only approved expenses come off what they hand over.`}
+      hint="Only approved expenses come off what they hand over."
+      summary={
+        <p className="mt-1.5 flex flex-wrap gap-1.5">
+          <Badge tone="green">
+            Approved <strong className="tabular-nums">{money(sum(approved))}</strong>
+          </Badge>
+          <Badge tone="amber">
+            Pending approval <strong className="tabular-nums">{money(waiting)}</strong>
+          </Badge>
+        </p>
+      }
     >
-      {pending.length > 0 && <GroupHeading label="To decide" count={pending.length} amount={waiting} tone="amber" />}
+      {pending.length > 0 && <GroupHeading label="Pending approval" count={pending.length} amount={waiting} tone="amber" />}
       {pending.map((c) => (
         <ClaimRow key={c.id} claim={c} target={toDecide(summary, c, closeId)} onDecide={decide} onRevert={onRevert} />
       ))}
