@@ -151,7 +151,7 @@ function Position({ data, loading, claims, onGo }: { data: Overview | undefined;
         <PositionCell
           onClick={() => onGo({ tab: 'expenses' })}
           loading={loading}
-          label="Expenses to decide"
+          label="Expenses pending approval"
           value={claims.count}
           valueClass={claims.count ? 'text-amber-700' : 'text-slate-400'}
           caption={claims.count ? `${money(claims.amount)} claimed` : 'None waiting'}
