@@ -80,6 +80,16 @@ export interface SlipLine {
   label: string;
   amount: number;
   minus?: boolean;
+  /** Shown for information, not counted yet (expenses still to approve or reject). */
+  pending?: boolean;
+}
+
+/** The slip's expense lines: approved ones come off the amount; those still to decide are shown but not counted. */
+export function expenseLines(approved: number, pending: number): SlipLine[] {
+  return [
+    ...(approved ? [{ label: 'Expenses approved', amount: approved, minus: true }] : []),
+    ...(pending ? [{ label: 'Expenses to decide (not taken off yet)', amount: pending, pending: true }] : []),
+  ];
 }
 
 /**
@@ -115,11 +125,11 @@ export function CashSlip({ name, lines, expected, undecided, note, owedHint }: {
   );
 }
 
-function Line({ label, amount, minus }: SlipLine) {
+function Line({ label, amount, minus, pending }: SlipLine) {
   return (
     <div className="flex items-baseline justify-between gap-4">
-      <dt className="text-slate-600">{label}</dt>
-      <dd className={cn('shrink-0 tabular-nums', minus ? 'text-red-700' : 'text-slate-900')}>
+      <dt className={pending ? 'text-amber-800' : 'text-slate-600'}>{label}</dt>
+      <dd className={cn('shrink-0 tabular-nums', pending ? 'text-amber-800' : minus ? 'text-red-700' : 'text-slate-900')}>
         {minus ? '− ' : ''}
         {money(amount)}
       </dd>
@@ -320,11 +330,28 @@ function ClaimRow({ claim: c, target, onDecide, onRevert }: { claim: Claim; targ
   );
 }
 
-/** Their expenses, those waiting first so they are in view without scrolling. Each approved one comes off the hand-over. */
+/** A heading inside a section's list: "To decide (4)  ₹1,447.00". */
+function GroupHeading({ label, count, amount, tone }: { label: string; count: number; amount: number; tone: 'amber' | 'green' }) {
+  return (
+    <li className={cn('flex items-center justify-between gap-4 px-3 pb-1.5 pt-3 text-xs font-semibold uppercase tracking-wide', tone === 'amber' ? 'text-amber-800' : 'text-accent-700')}>
+      <span>
+        {label} ({count})
+      </span>
+      <span className="tabular-nums">{money(amount)}</span>
+    </li>
+  );
+}
+
+/**
+ * Their expenses in two groups: those to decide first, so they are in view without scrolling, then those approved.
+ * Only approved ones come off the hand-over. (Rejected claims are not sent.)
+ */
 function ClaimList({ summary, closeId, folds, onDecide, onRevert }: Handlers) {
-  const rows = [...(summary.expense_claims ?? [])].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending'));
-  if (!rows.length) return null;
-  const waiting = sum(rows.filter((c) => c.status === 'pending'));
+  const all = summary.expense_claims ?? [];
+  if (!all.length) return null;
+  const pending = all.filter((c) => c.status === 'pending');
+  const approved = all.filter((c) => c.status !== 'pending');
+  const waiting = sum(pending);
   // One waiting blocks the hand-over, so the section starts open, and stays open once the last one is decided.
   const decide = (d: Decision) => {
     folds.set('expenses', true);
@@ -335,11 +362,16 @@ function ClaimList({ summary, closeId, folds, onDecide, onRevert }: Handlers) {
       id="expenses"
       folds={folds}
       startOpen={!!waiting}
-      title={`Expenses (${rows.length})`}
-      total={money(sum(rows))}
-      hint={`${waiting ? `${money(waiting)} to decide` : 'All decided'}. Approved expenses come off what they hand over.`}
+      title={`Expenses (${all.length})`}
+      total={money(sum(all))}
+      hint={`Approved ${money(sum(approved))} · to decide ${money(waiting)}. Only approved expenses come off what they hand over.`}
     >
-      {rows.map((c) => (
+      {pending.length > 0 && <GroupHeading label="To decide" count={pending.length} amount={waiting} tone="amber" />}
+      {pending.map((c) => (
+        <ClaimRow key={c.id} claim={c} target={toDecide(summary, c, closeId)} onDecide={decide} onRevert={onRevert} />
+      ))}
+      {approved.length > 0 && <GroupHeading label="Approved" count={approved.length} amount={sum(approved)} tone="green" />}
+      {approved.map((c) => (
         <ClaimRow key={c.id} claim={c} target={toDecide(summary, c, closeId)} onDecide={decide} onRevert={onRevert} />
       ))}
     </Section>

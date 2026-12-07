@@ -12,7 +12,7 @@ import { Avatar, Button, Card, DataTable, EmptyState, Field, FilterBar, Input, M
 import { StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
 import { ClaimsPanel } from '@/pages/expenses/ClaimsPanel';
-import { CashSlip, DueAmount, OfficeChangeDialog, SettlementDetails, SettlementLayout, claimTotals, hasSettlementDetails, useFolds, waitingAmounts, type Decision, type OfficeChange } from './CashExpenses';
+import { CashSlip, DueAmount, OfficeChangeDialog, SettlementDetails, SettlementLayout, claimTotals, expenseLines, hasSettlementDetails, useFolds, waitingAmounts, type Decision, type OfficeChange } from './CashExpenses';
 import { AddExpenseDialog, DecideDialog, RevertClaimDialog, type ClaimToDecide } from '@/pages/expenses/claimDialogs';
 import { TakeCashDialog } from './DailyDesk';
 import { RemovePaymentDialog } from './PayTechnicianDialog';
@@ -601,7 +601,7 @@ function ForceClose({ onClose }: { onClose: () => void }) {
                     { label: 'Cash collected', amount: s.cash },
                     { label: 'Cheques collected', amount: s.cheque },
                     ...(s.advances ? [{ label: 'Paid by the office', amount: s.advances }] : []),
-                    ...(claims.approvedTotal ? [{ label: 'Expenses', amount: claims.approvedTotal, minus: true }] : []),
+                    ...expenseLines(claims.approvedTotal, claims.pendingTotal),
                   ]}
                   expected={s.expected_in_hand}
                   undecided={claims.pending.length}
