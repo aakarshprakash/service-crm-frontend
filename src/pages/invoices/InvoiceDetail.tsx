@@ -8,11 +8,12 @@ import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useLookups } from '@/lib/hooks';
 import { date, dateTime, money, qty, toMajor, toMinor } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { Invoice } from '@/lib/types';
+import type { Invoice, Payment } from '@/lib/types';
 import { Badge, Button, Card, DataTable, Field, Input, Modal, PageHeader, QueryState, Select, Textarea, toast } from '@/components/ui';
 import { MethodLabel, StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
 import { HardDeleteButton, useHardDelete } from '@/components/HardDelete';
+import { CorrectedBadge, CorrectPaymentButton } from '@/components/CorrectPayment';
 
 export default function InvoiceDetail() {
   const { id } = useParams();
@@ -188,12 +189,22 @@ export default function InvoiceDetail() {
                   empty={<p className="px-5 py-6 text-sm text-slate-500">No payments recorded yet.</p>}
                   columns={[
                     { key: 'date', header: 'Date', render: (p) => dateTime(p.paid_at) },
-                    { key: 'method', header: 'Method', render: (p) => <MethodLabel method={p.method} /> },
+                    {
+                      key: 'method',
+                      header: 'Method',
+                      render: (p) => (
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          <MethodLabel method={p.method} />
+                          <CorrectedBadge payment={p} />
+                        </span>
+                      ),
+                    },
                     { key: 'ref', header: 'Reference', hideOnMobile: true, render: (p) => p.reference_no ?? '—' },
                     { key: 'receipt', header: 'Receipt', render: (p) => p.receipt_number ?? '—' },
                     { key: 'by', header: 'Collected by', hideOnMobile: true, render: (p) => p.collector?.name ?? 'Office' },
                     { key: 'status', header: 'Status', render: (p) => <StatusBadge status={p.status} /> },
                     { key: 'amt', header: 'Amount', render: (p) => money(p.amount), className: 'text-right tabular-nums', headerClassName: 'text-right' },
+                    ...(can('payments.correct') ? [{ key: 'fix', header: '', className: 'text-right', render: (p: Payment) => <CorrectPaymentButton payment={p} invalidate={[['invoice', String(inv.id)], ['invoices'], ['receipts'], ['books']]} /> }] : []),
                     ...(hardDelete ? [{ key: 'del', header: '', className: 'text-right', render: (p: { id: number }) => <HardDeleteButton compact type="payment" id={p.id} label="Delete receipt permanently" /> }] : []),
                   ]}
                 />

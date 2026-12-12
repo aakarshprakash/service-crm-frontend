@@ -200,8 +200,13 @@ export interface Payment {
   status: string;
   paid_at: string | null;
   remarks: string | null;
+  collected_by?: number | null;
   collector?: Named | null;
   cash_close_id: number | null;
+  /** The latest correction by accounts (method, amount, collector, date); every change is in the audit log. */
+  corrected_at?: string | null;
+  correction_note?: string | null;
+  corrector?: Named | null;
 }
 
 export interface InvoiceItem {

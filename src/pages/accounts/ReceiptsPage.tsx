@@ -4,6 +4,8 @@ import { dateTime, money, monthStart, today } from '@/lib/format';
 import type { Named, Payment } from '@/lib/types';
 import { Button, Card, DataTable, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchInput, Select, StatCard } from '@/components/ui';
 import { MethodLabel, StatusBadge } from '@/components/domain';
+import { CorrectedBadge, CorrectPaymentButton } from '@/components/CorrectPayment';
+import { useAuth } from '@/auth/AuthProvider';
 import { MoneyInTabs } from './accountsTabs';
 
 type Receipt = Payment & { invoice?: { id: number; invoice_number: string; customer?: Named | null } | null };
@@ -12,6 +14,7 @@ type Receipt = Payment & { invoice?: { id: number; invoice_number: string; custo
 export default function ReceiptsPage() {
   const list = useListQuery<Receipt>('receipts', '/payments', { from: monthStart(), to: today() });
   const { data: staff } = useStaffOptions();
+  const { can } = useAuth();
   const f = list.filters;
   const byMethod = (list.data?.meta.by_method as Record<string, number> | undefined) ?? {};
   const total = (list.data?.meta.total_amount as number | undefined) ?? 0;
@@ -92,7 +95,10 @@ export default function ReceiptsPage() {
               hideOnMobile: true,
               render: (p) => (
                 <div>
-                  <MethodLabel method={p.method} />
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <MethodLabel method={p.method} />
+                    <CorrectedBadge payment={p} />
+                  </span>
                   {p.reference_no && <p className="text-xs text-slate-500">{p.reference_no}</p>}
                 </div>
               ),
@@ -100,6 +106,9 @@ export default function ReceiptsPage() {
             { key: 'by', header: 'Collected by', hideOnMobile: true, render: (p) => p.collector?.name ?? 'Office / online' },
             { key: 's', header: 'Status', hideOnMobile: true, render: (p) => <StatusBadge status={p.status} /> },
             { key: 'a', header: 'Amount', className: 'text-right tabular-nums font-medium', headerClassName: 'text-right', render: (p) => money(p.amount) },
+            ...(can('payments.correct')
+              ? [{ key: 'fix', header: '', className: 'text-right', render: (p: Receipt) => <CorrectPaymentButton payment={p} invalidate={[['receipts'], ['invoice'], ['invoices'], ['books']]} /> }]
+              : []),
           ]}
         />
         <Pagination meta={list.data?.meta} onPage={(p) => list.setFilter('page', String(p))} />
