@@ -11,10 +11,15 @@ import { PriorityBadge, StatusBadge } from '@/components/domain';
 
 export default function TechJobs() {
   const { t } = useTranslation();
-  // Default tab is "Open"; a search looks across every status.
-  const list = useListQuery<Job>('tech-jobs', '/jobs', { sort: 'scheduled' }, (f) => ({ ...f, status: f.search ? undefined : f.status ?? 'open' }));
+  // Default tab is "All", so a technician who never touches the tabs still sees every job: the ones still to do
+  // first, completed and cancelled after. A search looks across every status too.
+  const list = useListQuery<Job>('tech-jobs', '/jobs', { sort: 'scheduled' }, (f) => {
+    const all = !!f.search || !f.status || f.status === 'all';
+    return { ...f, status: all ? undefined : f.status, sort: all ? 'work' : f.sort };
+  });
   const counts = useQuery({ queryKey: ['tech-job-counts'], queryFn: () => api.get<Envelope<Record<JobStatus, number>>>('/jobs/counts').then((r) => r.data) });
-  const status = (list.filters.status ?? 'open') as JobStatus;
+  const status = (list.filters.status ?? 'all') as JobStatus | 'all';
+  const total = counts.data ? Object.values(counts.data).reduce((a, b) => a + b, 0) : undefined;
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -24,8 +29,11 @@ export default function TechJobs() {
         <Tabs
           className="mb-3"
           value={status}
-          onChange={(v) => list.setFilter('status', v)}
-          tabs={(['open', 'in_progress', 'pending', 'part_pending', 'cancel_requested', 'completed'] as JobStatus[]).map((s) => ({ value: s, label: t(`status.${s}`), count: counts.data?.[s] }))}
+          onChange={(v) => list.setFilter('status', v === 'all' ? null : v)}
+          tabs={[
+            { value: 'all' as const, label: t('common.all'), count: total },
+            ...(['open', 'in_progress', 'pending', 'part_pending', 'cancel_requested', 'completed'] as JobStatus[]).map((s) => ({ value: s, label: t(`status.${s}`), count: counts.data?.[s] })),
+          ]}
         />
       )}
       <Card padded={false}>

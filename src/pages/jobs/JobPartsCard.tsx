@@ -2,23 +2,33 @@ import { useState, type ChangeEvent } from 'react';
 import { PackageCheck, PackagePlus, Pencil, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { fieldError, useApiMutation } from '@/lib/hooks';
-import { date, qty, today } from '@/lib/format';
+import { date, money, qty, toMinor, today } from '@/lib/format';
 import type { Job, JobPart } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Badge, Button, Card, ConfirmDialog, Field, Input, Modal, Select } from '@/components/ui';
 
-const STATUS: Record<JobPart['status'], { text: string; tone: 'amber' | 'blue' | 'violet' | 'green' }> = {
+const STATUS: Record<JobPart['status'], { text: string; tone: 'amber' | 'blue' | 'sky' | 'violet' | 'green' | 'slate' | 'red' }> = {
   to_order: { text: 'To order', tone: 'amber' },
   ordered: { text: 'Ordered', tone: 'blue' },
+  reordered: { text: 'Re-ordered', tone: 'sky' },
   partly_received: { text: 'Partly arrived', tone: 'violet' },
   received: { text: 'Arrived', tone: 'green' },
+  returned: { text: 'Returned', tone: 'slate' },
+  cancelled: { text: 'Cancelled', tone: 'red' },
 };
 
-const isOverdue = (p: JobPart) => !!p.expected_on && p.status !== 'received' && p.expected_on < today();
+/** Returned and cancelled parts aren't coming: the job doesn't wait for them. Same rule as the server. */
+export const isClosedPart = (p: JobPart) => p.status === 'returned' || p.status === 'cancelled';
+
+const COVERAGE: Record<NonNullable<JobPart['coverage']>, string> = { warranty: 'Warranty', non_warranty: 'Not warranty' };
+
+const isOverdue = (p: JobPart) => !!p.expected_on && p.status !== 'received' && !isClosedPart(p) && p.expected_on < today();
 
 const asForm = (p?: JobPart) => ({
   part_name: p?.part_name ?? '',
   status: p?.status ?? 'to_order',
+  coverage: p?.coverage ?? '',
+  cost: p?.cost != null ? String(p.cost / 100) : '',
   quantity_needed: p?.quantity_needed?.toString() ?? '',
   quantity_ordered: p?.quantity_ordered?.toString() ?? '',
   quantity_received: p?.quantity_received?.toString() ?? '',
@@ -45,6 +55,8 @@ function body(f: PartForm) {
   return {
     part_name: f.part_name.trim(),
     status: f.status,
+    coverage: f.coverage || null,
+    cost: f.cost.trim() === '' ? null : toMinor(f.cost),
     quantity_needed: num(f.quantity_needed),
     quantity_ordered: num(f.quantity_ordered),
     quantity_received: num(f.quantity_received),
@@ -83,7 +95,9 @@ export function JobPartsCard({ job, canManage }: { job: Job; canManage: boolean 
   });
 
   if (!parts.length && !canManage) return null;
-  const allArrived = job.status === 'part_pending' && parts.length > 0 && parts.every((p) => p.status === 'received');
+  const live = parts.filter((p) => !isClosedPart(p));
+  const allArrived = job.status === 'part_pending' && live.length > 0 && live.every((p) => p.status === 'received');
+  const totalCost = parts.reduce((sum, p) => sum + (isClosedPart(p) ? 0 : p.cost ?? 0), 0);
 
   return (
     <Card
@@ -102,7 +116,9 @@ export function JobPartsCard({ job, canManage }: { job: Job; canManage: boolean 
             <li key={p.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
               <div className="min-w-0 space-y-1 text-sm">
                 <p className="flex flex-wrap items-center gap-2 font-medium text-slate-900">
-                  {p.part_name} <Badge tone={STATUS[p.status].tone}>{STATUS[p.status].text}</Badge>
+                  <span className={cn(isClosedPart(p) && 'text-slate-500 line-through')}>{p.part_name}</span>
+                  <Badge tone={STATUS[p.status].tone}>{STATUS[p.status].text}</Badge>
+                  {p.coverage && <Badge tone={p.coverage === 'warranty' ? 'green' : 'amber'}>{COVERAGE[p.coverage]}</Badge>}
                   {isOverdue(p) && <Badge tone="red">Overdue</Badge>}
                 </p>
                 <p className="text-xs text-slate-600">
@@ -113,6 +129,7 @@ export function JobPartsCard({ job, canManage }: { job: Job; canManage: boolean 
                     p.ordered_on && `Ordered on ${date(p.ordered_on)}`,
                     p.expected_on && `Expected ${date(p.expected_on)}`,
                     p.received_on && `Arrived on ${date(p.received_on)}`,
+                    p.cost != null && `Cost ${money(p.cost)}`,
                   ].filter(Boolean).join(' · ') || 'No quantity or dates yet'}
                 </p>
                 {(p.supplier || p.reference) && (
@@ -121,7 +138,7 @@ export function JobPartsCard({ job, canManage }: { job: Job; canManage: boolean 
               </div>
               {canManage && (
                 <div className="flex shrink-0 items-center gap-1">
-                  {p.status !== 'received' && (
+                  {p.status !== 'received' && !isClosedPart(p) && (
                     <Button size="sm" variant="success" icon={<PackageCheck className="h-4 w-4" />} onClick={() => setEditing({ part: p, arriving: true })}>
                       Mark arrived
                     </Button>
@@ -133,6 +150,11 @@ export function JobPartsCard({ job, canManage }: { job: Job; canManage: boolean 
             </li>
           ))}
         </ul>
+      )}
+      {totalCost > 0 && (
+        <p className="mt-2 border-t border-slate-100 pt-2 text-right text-sm text-slate-600">
+          Parts cost <span className="font-semibold tabular-nums text-slate-900">{money(totalCost)}</span>
+        </p>
       )}
       {allArrived && (
         <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
@@ -196,6 +218,16 @@ function PartDialog({ job, part, arriving, onClose }: { job: Job; part?: JobPart
           <Select value={form.status} onChange={set('status')} invalid={!!err('status')}>
             {Object.entries(STATUS).map(([value, s]) => <option key={value} value={value}>{s.text}</option>)}
           </Select>
+        </Field>
+        <Field label="Warranty" error={err('coverage')}>
+          <Select value={form.coverage} onChange={set('coverage')} invalid={!!err('coverage')}>
+            <option value="">Not set</option>
+            <option value="warranty">Warranty</option>
+            <option value="non_warranty">Not warranty</option>
+          </Select>
+        </Field>
+        <Field label="Cost" error={err('cost')} hint="What this part order cost.">
+          <Input type="number" inputMode="decimal" min={0} step="0.01" value={form.cost} onChange={set('cost')} placeholder="0.00" invalid={!!err('cost')} />
         </Field>
         <Field label="Quantity needed" error={err('quantity_needed')} className="sm:col-span-2">{number('quantity_needed')}</Field>
         <Field label="Quantity ordered" error={err('quantity_ordered')}>{number('quantity_ordered')}</Field>

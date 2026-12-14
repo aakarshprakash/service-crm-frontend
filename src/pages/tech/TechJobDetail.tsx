@@ -92,10 +92,15 @@ function JobInfo({ job }: { job: Job }) {
             {c?.crm_id && <p className="text-xs text-slate-500">{t('job.crmId')} {c.crm_id}</p>}
           </div>
         </div>
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className={cn('mt-4 grid gap-2', c?.alt_phone?.trim() ? 'grid-cols-4' : 'grid-cols-3')}>
           <a href={`tel:${c?.phone}`} className="flex flex-col items-center gap-1 rounded-lg bg-emerald-50 py-2 text-xs font-medium text-emerald-800">
             <Phone className="h-5 w-5" /> {t('job.call')}
           </a>
+          {c?.alt_phone?.trim() && (
+            <a href={`tel:${c.alt_phone.trim()}`} title={c.alt_phone} className="flex flex-col items-center gap-1 rounded-lg bg-emerald-50 px-1 py-2 text-center text-xs font-medium text-emerald-800">
+              <Phone className="h-5 w-5" /> {t('job.callAlt')}
+            </a>
+          )}
           <a href={`https://wa.me/${(c?.phone ?? '').replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}`} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center gap-1 rounded-lg bg-green-50 py-2 text-xs font-medium text-green-800">
             <MessageCircle className="h-5 w-5" /> WhatsApp
           </a>
@@ -341,6 +346,14 @@ function CallTab({ job, visit }: { job: Job; visit: Visit }) {
           <a className="text-brand-700" href={`tel:${job.customer?.phone}`}>
             {job.customer?.phone}
           </a>
+          {job.customer?.alt_phone?.trim() && (
+            <>
+              {' · '}
+              <a className="text-brand-700" href={`tel:${job.customer.alt_phone.trim()}`}>
+                {job.customer.alt_phone}
+              </a>
+            </>
+          )}
           <p className="text-xs text-slate-500">
             {t('job.crmId')} {job.customer?.crm_id ?? '—'} · {t('job.scheduled')} {dateTime(job.scheduled_at)} · {label(job.call_type)}
           </p>
