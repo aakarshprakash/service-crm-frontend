@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, CornerDownRight, Download, FileText, MessageSquareWarning, Pencil, Plus, Printer, Repeat2, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, CornerDownRight, Download, FileText, ImagePlus, MessageSquareWarning, Pencil, Plus, Printer, Repeat2, XCircle } from 'lucide-react';
 import { api, download, imageObjectUrl, type Envelope, type Paginated } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useLookups } from '@/lib/hooks';
@@ -17,6 +17,7 @@ import { HardDeleteButton } from '@/components/HardDelete';
 import { EstimateStatusBadge } from '@/pages/estimates/estimateParts';
 import { JobSparesCard } from '@/pages/spares/JobSparesCard';
 import { JobPartsCard } from './JobPartsCard';
+import { JobPhotosDialog } from './JobPhotos';
 import { JobStatusPanel, type JobDialog } from './JobStatusPanel';
 import {
   AssignDialog, CancelDialog, EditJobDialog, FollowUpDialog, PartPendingDialog, RejectCancelDialog, RejectResumeDialog, ReopenDialog, RescheduleDialog, SetModelDialog, SetStatusDialog,
@@ -173,7 +174,7 @@ export default function JobDetail() {
               <ProductCard job={job} canEdit={editable} onSetModel={editable ? () => setDialog('model') : undefined} />
               <JobPartsCard job={job} canManage={can('jobs.parts') && !isClosed(job)} />
               <VisitsCard job={job} />
-              <PhotosCard job={job} />
+              <PhotosCard job={job} canManage={can('jobs.manage')} />
             </div>
 
             <div className="min-w-0 space-y-6">
@@ -431,11 +432,13 @@ function FeedbackCard({ job, canMark }: { job: Job; canMark: boolean }) {
   );
 }
 
-function PhotosCard({ job }: { job: Job }) {
+/** The office can add or remove photos in any status: a technician forgot one, or the customer found the document later. */
+function PhotosCard({ job, canManage }: { job: Job; canManage: boolean }) {
   const { data: lookups } = useLookups();
   const [zipping, setZipping] = useState(false);
+  const [editing, setEditing] = useState(false);
   const photos = job.images?.filter((i) => i.type !== 'signature') ?? [];
-  if (!photos.length) return null;
+  if (!photos.length && !canManage) return null;
   const photoLabel = (type: string) => lookups?.photo_types?.find((p) => p.key === type)?.label ?? lookups?.photo_labels?.[type] ?? label(type);
   const downloadAll = async () => {
     setZipping(true);
@@ -451,11 +454,22 @@ function PhotosCard({ job }: { job: Job }) {
     <Card
       title={`Photos (${photos.length})`}
       actions={
-        <Button size="sm" variant="secondary" icon={<Download className="h-4 w-4" />} loading={zipping} onClick={downloadAll}>
-          Download all (ZIP)
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {canManage && (
+            <Button size="sm" variant="secondary" icon={<ImagePlus className="h-4 w-4" />} onClick={() => setEditing(true)}>
+              Add or remove photos
+            </Button>
+          )}
+          {!!photos.length && (
+            <Button size="sm" variant="secondary" icon={<Download className="h-4 w-4" />} loading={zipping} onClick={downloadAll}>
+              Download all (ZIP)
+            </Button>
+          )}
+        </div>
       }
     >
+      {editing && <JobPhotosDialog job={job} onClose={() => setEditing(false)} />}
+      {!photos.length && <p className="text-sm text-slate-500">No photos yet. Add any the technician didn’t upload, such as a bill or warranty card the customer found later.</p>}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {photos.map((img) => (
           <a key={img.id} href={img.url} target="_blank" rel="noopener noreferrer" className="group overflow-hidden rounded-lg border border-slate-200">

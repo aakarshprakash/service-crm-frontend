@@ -8,6 +8,7 @@ import { Button, Combobox, Field, Input, Modal, Select, Textarea } from '@/compo
 import { RichTextField } from '@/components/RichText';
 import { ModelField, ProductCategoryField, ProductFields, emptyProduct, productPayload, unitDraft, type ProductDraft } from '@/pages/customers/CustomerForm';
 import { Hint } from '@/components/tutorial';
+import { JobPhotosEditor } from './JobPhotos';
 
 /** The dialogs opened from the job detail page. Each one does one job-level action. */
 
@@ -231,6 +232,8 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
           </Field>
         )}
       </div>
+      <p className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-slate-500">Photos</p>
+      <JobPhotosEditor job={job} />
     </Modal>
   );
 }

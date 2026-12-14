@@ -242,6 +242,7 @@
     "collectHint": "Records money the customer is paying now towards the unpaid bill. You get a receipt number, and cash or cheques are handed over at your daily cash close.",
     "collectBalance": "Collect balance {{amount}}",
     "call": "Call",
+    "callAlt": "Call alternate",
     "directions": "Directions",
     "crmId": "CRM ID",
     "complaintProduct": "Complaint & product",
