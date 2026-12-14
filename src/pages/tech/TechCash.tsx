@@ -24,6 +24,8 @@ export default function TechCash() {
   const due = Math.max(0, s?.expected_in_hand ?? 0);
   const declared = amount ?? (toMajor(due) || '0');
   const mismatch = s ? toMinor(declared) !== due : false;
+  // Nothing carried, collected (any method), spent or given: there is no handover for this day.
+  const nothing = !!s && !s.opening_balance && !s.payments.length && !s.expense_claims.length && !s.advances && !s.expenses;
 
   const submit = useApiMutation(() => api.post('/accounts/cash-close', { date: day, amount_confirmed: toMinor(declared), remarks: remarks || null }), {
     toastValidation: true,
@@ -101,6 +103,11 @@ export default function TechCash() {
                   </div>
                   <StatusBadge status={s.close.status} />
                 </div>
+              </Card>
+            ) : nothing ? (
+              <Card>
+                <p className="font-medium">{t('cash.nothingTitle', { date: date(day) })}</p>
+                <p className="mt-1 text-sm text-slate-500">{t('cash.nothingHint')}</p>
               </Card>
             ) : (
               <Card title={t('cash.confirmTitle')}>

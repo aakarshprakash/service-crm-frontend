@@ -384,6 +384,8 @@
     "collections_one": "वसूली ({{count}})",
     "collections_other": "वसूली ({{count}})",
     "noCollections": "इस दिन कोई वसूली नहीं।",
+    "nothingTitle": "{{date}} के लिए जमा करने को कुछ नहीं",
+    "nothingHint": "कोई वसूली, खर्च या ऑफिस से मिला पैसा नहीं, और पिछला बकाया भी नहीं। कैश क्लोज़ की ज़रूरत नहीं है।",
     "recent": "हाल के क्लोज़",
     "noCloses": "अभी तक कोई क्लोज़ नहीं।",
     "confirmSubmit": "{{date}} का कैश जमा करें?",
