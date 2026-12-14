@@ -390,6 +390,8 @@
     "collections_one": "Collections ({{count}})",
     "collections_other": "Collections ({{count}})",
     "noCollections": "No collections for this day.",
+    "nothingTitle": "Nothing to hand over for {{date}}",
+    "nothingHint": "No collections, expenses or money from the office, and nothing carried forward. No cash close is needed.",
     "recent": "Recent closes",
     "noCloses": "No closes yet.",
     "confirmSubmit": "Submit cash for {{date}}?",
