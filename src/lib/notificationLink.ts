@@ -38,6 +38,8 @@ export function notificationPath(n: Pick<NotificationItem, 'type' | 'data'>, { r
       return tech ? '/tech/jobs' : '/jobs';
     case 'leave_requested':
       return '/hr/leave';
+    case 'approvals_waiting':
+      return '/approvals';
     case 'leave_decided':
     case 'auto_punch_out':
       return tech ? '/tech/me' : '/me';

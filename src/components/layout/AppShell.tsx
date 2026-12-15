@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-query';
 import {
   Bell, Boxes, Building2, CalendarCheck, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardList, CreditCard, FileBarChart, FileSignature, Gauge, Hammer, Home, Inbox, Landmark,
-  LayoutDashboard, LogIn, LogOut, MapPin, Menu, Package, PackageCheck, Receipt, Settings, ShieldCheck, Sparkles, UserCircle, Users, UsersRound, Wallet, WifiOff, Wrench, X,
+  LayoutDashboard, ListChecks, LogIn, LogOut, MapPin, Menu, Package, PackageCheck, Receipt, Settings, ShieldCheck, Sparkles, UserCircle, Users, UsersRound, Wallet, WifiOff, Wrench, X,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { api, setToken } from '@/lib/api';
@@ -22,6 +22,8 @@ import { PageErrorBoundary } from '@/components/PageErrorBoundary';
 import { APP_VERSION, WhatsNew, useWhatsNew } from '@/components/whatsNew';
 import { useSparesSummary } from '@/pages/spares/sparesParts';
 import { STEPS, stepCount, type StepKey } from '@/pages/spares/sparesSteps';
+import { AlertDot, AlertRays } from '@/components/AlertRays';
+import { useApprovalSummary, useDecidesSomething } from '@/pages/approvals/useApprovals';
 
 interface NavChild {
   to: string;
@@ -90,6 +92,10 @@ interface NavItem {
   children?: NavChild[];
   /** Code shown beside the item (single items) or the group's name (its items are numbered after it: A, then A1, A2…). */
   code?: string;
+  /** Items waiting there (single items), shown after the label when above zero. */
+  count?: number;
+  /** Too much is waiting: the item glows red so it is noticed from any page. */
+  urgent?: boolean;
 }
 
 /** A labelled block of the sidebar ("Service", "Finance"…). */
@@ -108,6 +114,9 @@ function useNav(): NavSection[] {
   const { pathname } = useLocation();
   // The step counts are only fetched while the SAPRE menu is open (on its pages).
   const spares = useSparesSummary({}, !!user && can('spares.view') && pathname.startsWith('/spares')).data;
+  // What waits for this person's decision, counted beside "Approvals".
+  const decides = useDecidesSomething();
+  const approvals = useApprovalSummary(!!user && user.role !== 'technician' && user.role !== 'super_admin' && can('dashboard.view')).data;
   if (!user) return [];
 
   if (user.role === 'super_admin') {
@@ -138,7 +147,12 @@ function useNav(): NavSection[] {
 
   const accounts = can('accounts.view');
   return [
-    { items: [{ to: '/dashboard', code: 'D', label: t('nav.dashboard'), icon: icon(LayoutDashboard), show: can('dashboard.view') }] },
+    {
+      items: [
+        { to: '/dashboard', code: 'D', label: t('nav.dashboard'), icon: icon(LayoutDashboard), show: can('dashboard.view') },
+        { to: '/approvals', code: 'W', label: t('nav.approvals'), icon: icon(ListChecks), show: can('dashboard.view') && decides, count: approvals?.total, urgent: (approvals?.alert ?? true) && (approvals?.total ?? 0) > APPROVALS_URGENT },
+      ],
+    },
     {
       label: t('section.service'),
       items: [
@@ -263,6 +277,19 @@ function visible(sections: NavSection[]): NavSection[] {
 }
 
 const COLLAPSE_KEY = 'servon.sidebar.collapsed';
+
+/** More job approvals than this waiting, and the sidebar item glows red. */
+const APPROVALS_URGENT = 3;
+
+/** Red outline and glow on an item with too much waiting; it stops moving once that page is open. */
+function UrgentGlow({ still }: { still: boolean }) {
+  return (
+    <>
+      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-lg bg-red-500/10 ring-1 ring-inset ring-red-500/70" />
+      {!still && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-lg shadow-alert ring-1 ring-inset ring-red-400 motion-safe:animate-alert-glow" />}
+    </>
+  );
+}
 
 function itemClass(active: boolean, collapsed: boolean) {
   return cn(
@@ -411,10 +438,34 @@ function Sidebar({ sections, collapsed, onToggle, onExpand, onNews, mobile }: { 
                   <NavLink key={item.to} to={item.to} end={item.end} title={collapsed ? item.label : undefined} className={({ isActive }) => itemClass(isActive, collapsed)}>
                     {({ isActive }) => (
                       <>
+                        {item.urgent && <UrgentGlow still={isActive} />}
                         <ActiveBar show={isActive} />
-                        {item.icon}
+                        {collapsed && item.urgent && item.count ? (
+                          <span className="relative">
+                            {item.icon}
+                            <AlertDot live={!isActive} className="absolute -right-1 -top-1 h-2.5 w-2.5 bg-red-500" />
+                          </span>
+                        ) : (
+                          item.icon
+                        )}
                         {!collapsed && <span className="truncate">{item.label}</span>}
-                        {!collapsed && item.code && <CodeBadge code={item.code} on={isActive} />}
+                        {!collapsed && !!item.count ? (
+                          <span className={cn('ml-auto flex shrink-0 items-center', item.urgent ? 'gap-3' : 'gap-1.5')}>
+                            {item.urgent ? (
+                              <span className="relative flex" title={`${item.count} waiting`}>
+                                {!isActive && <AlertRays />}
+                                <span className="relative rounded-full bg-red-500 px-1.5 text-[11px] font-semibold tabular-nums text-white">{item.count.toLocaleString('en-IN')}</span>
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-amber-400/15 px-1.5 text-[11px] font-semibold tabular-nums text-amber-200" title={`${item.count} waiting`}>
+                                {item.count.toLocaleString('en-IN')}
+                              </span>
+                            )}
+                            {item.code && <CodeBadge code={item.code} on={isActive} />}
+                          </span>
+                        ) : (
+                          !collapsed && item.code && <CodeBadge code={item.code} on={isActive} />
+                        )}
                       </>
                     )}
                   </NavLink>

@@ -6,6 +6,8 @@ import {
 import { api } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { useApiMutation } from '@/lib/hooks';
+import { useDropApproval } from '@/pages/approvals/useApprovals';
+import { isClosedPart } from './JobPartsCard';
 import { date, dateParts, dateTime, daysFromToday, label, money, time } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { Job } from '@/lib/types';
@@ -137,8 +139,9 @@ function paymentLine(job: Job): ReactNode {
 function StageActions({ job, manage, onOpen }: { job: Job; manage: boolean; onOpen: (d: JobDialog) => void }) {
   const { can } = useAuth();
   const key = ['job', String(job.id)];
-  const received = useApiMutation(() => api.post(`/jobs/${job.id}/part-received`), { invalidate: [key, ['jobs']] });
-  const resume = useApiMutation(() => api.post(`/jobs/${job.id}/resume/approve`), { invalidate: [key, ['jobs']] });
+  const drop = useDropApproval();
+  const received = useApiMutation(() => api.post(`/jobs/${job.id}/part-received`), { invalidate: [key, ['jobs'], ['approvals']], onSuccess: () => drop(job.id) });
+  const resume = useApiMutation(() => api.post(`/jobs/${job.id}/resume/approve`), { invalidate: [key, ['jobs'], ['approvals']], onSuccess: () => drop(job.id) });
   const stage = stageOf(job);
   const nobodyToDecide = <p className="text-sm font-medium text-slate-600">Waiting for an admin, coordinator or head engineer.</p>;
   // Not while a visit runs: the server refuses to move a job mid-visit.
@@ -174,12 +177,21 @@ function StageActions({ job, manage, onOpen }: { job: Job; manage: boolean; onOp
   }
   if (!manage) return null;
   if (stage === 'part_pending') {
+    // The server refuses Part received until a part is recorded under Parts ordered and every one has arrived.
+    const live = (job.parts ?? []).filter((p) => !isClosedPart(p));
+    const waiting = live.filter((p) => p.status !== 'received');
+    const notYet = !live.length
+      ? 'Add the part under Parts ordered, then mark it arrived.'
+      : waiting.length
+        ? `Waiting for ${waiting.map((p) => p.part_name).join(', ')}. Mark it arrived under Parts ordered.`
+        : null;
     return (
       <>
         {reassignButton}
         <Button variant="ghost" onClick={() => onOpen('part')}>Change note</Button>
+        {notYet && <p className="max-w-xs text-sm text-slate-600">{notYet}</p>}
         <Hint text="The part has arrived. The job goes back to waiting for a visit and the technician is notified.">
-          <Button icon={<PackageCheck className="h-4 w-4" />} loading={received.isPending} onClick={() => received.mutate(undefined)}>Part received</Button>
+          <Button icon={<PackageCheck className="h-4 w-4" />} disabled={!!notYet} title={notYet ?? undefined} loading={received.isPending} onClick={() => received.mutate(undefined)}>Part received</Button>
         </Hint>
       </>
     );

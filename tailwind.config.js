@@ -22,6 +22,7 @@ export default {
       boxShadow: {
         card: '0 1px 2px 0 rgb(11 37 69 / 0.04), 0 1px 3px 0 rgb(11 37 69 / 0.06)',
         lift: '0 8px 24px -8px rgb(11 37 69 / 0.18)',
+        alert: '0 0 10px 1px rgb(239 68 68 / 0.6), inset 0 0 12px 0 rgb(239 68 68 / 0.35)',
       },
       backgroundImage: {
         'brand-gradient': 'linear-gradient(135deg, #2563EB 0%, #10B981 100%)',
@@ -29,8 +30,16 @@ export default {
       keyframes: {
         'fade-in': { from: { opacity: 0, transform: 'translateY(4px)' }, to: { opacity: 1, transform: 'none' } },
         activity: { from: { transform: 'translateX(-100%)' }, to: { transform: 'translateX(300%)' } },
+        // Something is waiting for a decision: a slow glow, rays around the count, and a bell that rings now and then.
+        'alert-glow': { '0%, 100%': { opacity: 0.35 }, '50%': { opacity: 1 } },
+        'alert-rays': { '0%, 100%': { opacity: 0.25, transform: 'scale(.86)' }, '50%': { opacity: 1, transform: 'scale(1)' } },
+        'alert-ring': { '0%, 30%, 100%': { transform: 'rotate(0)' }, '5%, 15%, 25%': { transform: 'rotate(14deg)' }, '10%, 20%': { transform: 'rotate(-14deg)' } },
       },
-      animation: { 'fade-in': 'fade-in .18s ease-out', activity: 'activity 1.1s ease-in-out infinite' },
+      animation: { 'fade-in': 'fade-in .18s ease-out', activity: 'activity 1.1s ease-in-out infinite',
+        'alert-glow': 'alert-glow 2s ease-in-out infinite',
+        'alert-rays': 'alert-rays 2s ease-in-out infinite',
+        'alert-ring': 'alert-ring 3s ease-in-out infinite',
+      },
     },
   },
   plugins: [],

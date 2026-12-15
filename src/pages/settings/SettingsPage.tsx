@@ -59,7 +59,7 @@ interface SettingsData {
     jobs?: {
       require_signature: boolean; require_punch_in?: boolean; age_warning?: number; age_old?: number; age_critical?: number;
       resume_needs_approval?: boolean; auto_close_visits_at?: string | null; tech_hide_closed_after_days?: number;
-      tech_keep_until_feedback?: boolean; edit_completed?: boolean; manual_status?: boolean;
+      tech_keep_until_feedback?: boolean; manual_status?: boolean; approvals_alert?: boolean;
     };
     tech_app?: { show_leave?: boolean; gst_bills?: boolean };
   };
@@ -840,7 +840,7 @@ function Preferences({ data }: { data: SettingsData }) {
   const [next, setNext] = useState(savedNext);
   useEffect(() => setNext(savedNext), [savedNext]);
   const changedNext = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== savedNext[k as NumberType]));
-  const m = useApiMutation(() => api.put('/settings/preferences', { ...s, next_numbers: changedNext }), { invalidate: [['settings'], ['lookups'], ['job-quick-counts'], ['location-analysis']], toastValidation: false, onSuccess: () => refresh() });
+  const m = useApiMutation(() => api.put('/settings/preferences', { ...s, next_numbers: changedNext }), { invalidate: [['settings'], ['lookups'], ['job-quick-counts'], ['location-analysis'], ['approvals']], toastValidation: false, onSuccess: () => refresh() });
   const e = (n: string) => fieldError(m.error, n);
   const dirty = JSON.stringify(s) !== JSON.stringify(data.settings) || Object.keys(changedNext).length > 0;
   const numberProps = (type: NumberType) => ({ next: next[type], onNext: (n: number) => setNext({ ...next, [type]: n }) });
@@ -909,6 +909,12 @@ function Preferences({ data }: { data: SettingsData }) {
           checked={!!s.auto_assign_on_duty_only}
           onChange={(v) => setS({ ...s, auto_assign_on_duty_only: v })}
         />
+        <SettingRow
+          title="Sidebar alert for approvals"
+          desc="Approvals in the sidebar glows red while more than 3 jobs are waiting for a decision. Off: only the number is shown."
+          checked={s.jobs?.approvals_alert ?? true}
+          onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, approvals_alert: v } })}
+        />
       </SettingGroup>
 
       <SettingGroup icon={<Smartphone className="h-4 w-4" />} title="Technician app" desc="What technicians can do with their jobs, and what is tidied up at the end of the day.">
@@ -950,12 +956,6 @@ function Preferences({ data }: { data: SettingsData }) {
           desc="A completed job stays in the technician’s list until the Customer Satisfaction Code is entered, the customer rates it on the portal, or the office marks feedback as taken on the job page."
           checked={s.jobs?.tech_keep_until_feedback ?? true}
           onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, tech_keep_until_feedback: v } })}
-        />
-        <SettingRow
-          title="Edit completed jobs"
-          desc="The office can correct a completed job, such as a wrong serial number, without reopening it. A reason is asked for and kept in the job’s activity."
-          checked={!!s.jobs?.edit_completed}
-          onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, edit_completed: v } })}
         />
         <SettingRow
           title="Change a job’s status from the office"

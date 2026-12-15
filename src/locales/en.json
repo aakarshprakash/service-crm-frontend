@@ -13,6 +13,7 @@
   "nav": {
     "overview": "Overview",
     "dashboard": "Dashboard",
+    "approvals": "Approvals",
     "jobs": "Jobs",
     "serviceLocations": "Service locations",
     "customers": "Customers",

@@ -14,6 +14,7 @@ const ResetPassword = lazy(() => import('@/pages/auth/ResetPassword'));
 const PayInvoice = lazy(() => import('@/pages/public/PayInvoice'));
 
 const Dashboard = lazy(() => import('@/pages/dashboard/Dashboard'));
+const ApprovalsPage = lazy(() => import('@/pages/approvals/ApprovalsPage'));
 const JobsPage = lazy(() => import('@/pages/jobs/JobsPage'));
 const JobCreate = lazy(() => import('@/pages/jobs/JobCreate'));
 const JobDetail = lazy(() => import('@/pages/jobs/JobDetail'));
@@ -166,6 +167,7 @@ export default function App() {
               <Route path="/profile" element={<ProfilePage />} />
 
               <Route path="/dashboard" element={<Office ability="dashboard.view"><Dashboard /></Office>} />
+              <Route path="/approvals" element={<Office ability="dashboard.view"><ApprovalsPage /></Office>} />
               <Route path="/enquiries" element={<Office ability="enquiries.view"><EnquiriesPage /></Office>} />
               <Route path="/enquiries/:id" element={<Office ability="enquiries.view"><EnquiryDetail /></Office>} />
               <Route path="/jobs" element={<Office ability="jobs.view"><JobsPage /></Office>} />

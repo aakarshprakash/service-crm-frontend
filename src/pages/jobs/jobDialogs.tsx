@@ -9,6 +9,7 @@ import { RichTextField } from '@/components/RichText';
 import { ModelField, ProductCategoryField, ProductFields, emptyProduct, productPayload, unitDraft, type ProductDraft } from '@/pages/customers/CustomerForm';
 import { Hint } from '@/components/tutorial';
 import { JobPhotosEditor } from './JobPhotos';
+import { useDropApproval } from '@/pages/approvals/useApprovals';
 
 /** The dialogs opened from the job detail page. Each one does one job-level action. */
 
@@ -69,7 +70,7 @@ export function EditJobDialog({ job, onClose }: { job: Job; onClose: () => void 
     branch_id: s(job.branch_id),
   });
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
-  // Allowed by Settings → Preferences → Jobs: the job stays completed, and the reason goes in its activity.
+  // A completed job is corrected in place: it stays completed, and the reason goes in its activity.
   const completed = job.status === 'completed';
   const [reason, setReason] = useState('');
   const summaries = useMemo(
@@ -258,8 +259,8 @@ export function AssignDialog({ job, open, onClose }: { job: Job; open: boolean; 
   const techOptions = useTechOptions();
   const [tech, setTech] = useState(String(job.assigned_technician_id ?? ''));
   const [when, setWhen] = useState(toLocalInput(job.scheduled_at));
-  const m = useApiMutation((body: object) => api.patch(`/jobs/${job.id}/assign`, body), { invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
-  const auto = useApiMutation(() => api.post(`/jobs/${job.id}/auto-assign`), { invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const m = useApiMutation((body: object) => api.patch(`/jobs/${job.id}/assign`, body), { invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: onClose });
+  const auto = useApiMutation(() => api.post(`/jobs/${job.id}/auto-assign`), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: onClose });
   const unassign = useApiMutation(() => api.post(`/jobs/${job.id}/unassign`), { invalidate: [['job', String(job.id)], ['jobs'], ['job-quick-counts']], onSuccess: onClose });
   return (
     <Modal
@@ -284,7 +285,7 @@ export function AssignDialog({ job, open, onClose }: { job: Job; open: boolean; 
               Auto-assign
             </Button>
           </Hint>
-          <Button loading={m.isPending} disabled={!tech} onClick={() => m.mutate({ technician_id: Number(tech), scheduled_at: fromLocalInput(when) })}>
+          <Button loading={m.isPending} disabled={!tech || !when} onClick={() => m.mutate({ technician_id: Number(tech), scheduled_at: fromLocalInput(when) })}>
             Assign
           </Button>
         </>
@@ -294,7 +295,7 @@ export function AssignDialog({ job, open, onClose }: { job: Job; open: boolean; 
         <Field label="Technician" error={fieldError(m.error, 'technician_id') ?? fieldError(m.error, 'assigned_technician_id') ?? fieldError(m.error, 'technician')}>
           <Combobox value={tech} onChange={setTech} options={techOptions} placeholder="Select technician…" searchPlaceholder="Search technician…" aria-label="Technician" searchable />
         </Field>
-        <Field label="Visit date & time">
+        <Field label="Visit date & time" required hint={when ? undefined : 'A technician is assigned with a visit date.'} error={fieldError(m.error, 'scheduled_at') ?? fieldError(auto.error, 'technician')}>
           <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
         </Field>
       </div>
@@ -305,7 +306,7 @@ export function AssignDialog({ job, open, onClose }: { job: Job; open: boolean; 
 /** Parks the job until a part arrives; opened again, it corrects the note. */
 export function PartPendingDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   const [note, setNote] = useState(job.part_pending_note ?? '');
-  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/part-pending`, body), { invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/part-pending`, body), { invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: onClose });
   return (
     <Modal
       open
@@ -330,9 +331,12 @@ export function PartPendingDialog({ job, onClose }: { job: Job; onClose: () => v
   );
 }
 
-/** A completed job is locked. Editing it means reopening it first, confirmed with the user's own password. */
+/**
+ * Reopens a completed job for more work: another visit or a part. Confirmed with the user's own password.
+ * Corrections (serial, model, dates, notes) are made with Edit job and keep the job completed.
+ */
 export function ReopenDialog({ job, onClose }: { job: Job; onClose: () => void }) {
-  const [status, setStatus] = useState<'part_pending' | 'pending'>('part_pending');
+  const [status, setStatus] = useState<'' | 'part_pending' | 'pending'>('');
   const [note, setNote] = useState('');
   const [password, setPassword] = useState('');
   const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/reopen`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['job-quick-counts']], onSuccess: onClose });
@@ -340,27 +344,28 @@ export function ReopenDialog({ job, onClose }: { job: Job; onClose: () => void }
     <Modal
       open
       onClose={onClose}
-      title="Edit a completed job?"
-      description="This job is completed. To change it, reopen it. The change is recorded in the job's activity."
+      title="Reopen for more work?"
+      description="Only when the technician has to go back or a part is needed. To correct a detail such as the serial number, model or a date, close this and use Edit job: the job stays completed."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Go back
           </Button>
-          <Button loading={m.isPending} disabled={!note.trim() || !password} onClick={() => m.mutate({ status, note: note.trim(), password })}>
+          <Button loading={m.isPending} disabled={!status || !note.trim() || !password} onClick={() => m.mutate({ status, note: note.trim(), password })}>
             Reopen job
           </Button>
         </>
       }
     >
       <div className="space-y-4">
-        <Field label="Reopen as" error={fieldError(m.error, 'status')}>
-          <Select value={status} onChange={(e) => setStatus(e.target.value as 'part_pending' | 'pending')}>
-            <option value="part_pending">Part pending – waiting for a part</option>
-            <option value="pending">Pending – needs another visit</option>
+        <Field label="What is needed?" required error={fieldError(m.error, 'status')}>
+          <Select value={status} onChange={(e) => setStatus(e.target.value as '' | 'part_pending' | 'pending')}>
+            <option value="">Choose…</option>
+            <option value="part_pending">A part – waiting for a part</option>
+            <option value="pending">Another visit – the problem isn’t fixed</option>
           </Select>
         </Field>
-        <Field label={status === 'part_pending' ? 'Which part is needed?' : 'Why is it being reopened?'} required error={fieldError(m.error, 'note')}>
+        <Field label={status === 'part_pending' ? 'Which part is needed?' : 'What still needs doing?'} required error={fieldError(m.error, 'note')}>
           <Textarea autoFocus rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder={status === 'part_pending' ? 'e.g. Compressor 1.5 ton, ordered from the dealer' : 'e.g. Customer says the unit is still not cooling'} />
         </Field>
         <Field label="Your password" required hint="To confirm it's you." error={fieldError(m.error, 'password')}>
@@ -423,7 +428,7 @@ export function SetStatusDialog({ job, onClose }: { job: Job; onClose: () => voi
 export function RescheduleDialog({ job, open, onClose }: { job: Job; open: boolean; onClose: () => void }) {
   const [when, setWhen] = useState(toLocalInput(job.scheduled_at));
   const [reason, setReason] = useState('');
-  const m = useApiMutation((body: object) => api.patch(`/jobs/${job.id}/reschedule`, body), { invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const m = useApiMutation((body: object) => api.patch(`/jobs/${job.id}/reschedule`, body), { invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: onClose });
   // The same dialog sets the first visit date; it's only a "reschedule" once there is one.
   const first = !job.scheduled_at;
   return (
@@ -458,7 +463,8 @@ export function RescheduleDialog({ job, open, onClose }: { job: Job; open: boole
 /** Closes the job as cancelled. It can't be saved without a reason; approving starts from the technician's. */
 export function CancelDialog({ job, approving = false, onClose }: { job: Job; approving?: boolean; onClose: () => void }) {
   const [reason, setReason] = useState(approving ? job.cancel_reason ?? '' : '');
-  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/cancel${approving ? '/approve' : ''}`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const drop = useDropApproval();
+  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/cancel${approving ? '/approve' : ''}`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: () => { drop(job.id); onClose(); } });
   return (
     <Modal
       open
@@ -487,7 +493,8 @@ export function CancelDialog({ job, approving = false, onClose }: { job: Job; ap
 /** Keeps the job open: it goes back to Pending and the technician sees why. */
 export function RejectCancelDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   const [note, setNote] = useState('');
-  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/cancel/reject`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const drop = useDropApproval();
+  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/cancel/reject`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: () => { drop(job.id); onClose(); } });
   return (
     <Modal
       open
@@ -515,7 +522,8 @@ export function RejectCancelDialog({ job, onClose }: { job: Job; onClose: () => 
 /** The job stays pending with its technician; they're told why they can't go back yet. */
 export function RejectResumeDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   const [note, setNote] = useState('');
-  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/resume/reject`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const drop = useDropApproval();
+  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/resume/reject`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: () => { drop(job.id); onClose(); } });
   return (
     <Modal
       open
@@ -563,6 +571,7 @@ export function FollowUpDialog({ job, open, onClose }: { job: Job; open: boolean
           </Button>
           <Button
             loading={m.isPending}
+            disabled={!!form.assigned_technician_id && !form.scheduled_at}
             onClick={() => m.mutate({ ...form, scheduled_at: fromLocalInput(form.scheduled_at), assigned_technician_id: form.assigned_technician_id ? Number(form.assigned_technician_id) : null })}
           >
             Create follow-up
@@ -571,10 +580,10 @@ export function FollowUpDialog({ job, open, onClose }: { job: Job; open: boolean
       }
     >
       <div className="space-y-4">
-        <Field label="Visit date & time">
+        <Field label="Visit date & time" required={!!form.assigned_technician_id} hint={form.assigned_technician_id ? 'Needed to assign the technician now.' : undefined} error={fieldError(m.error, 'scheduled_at')}>
           <Input type="datetime-local" value={form.scheduled_at} onChange={(e) => setForm({ ...form, scheduled_at: e.target.value })} />
         </Field>
-        <Field label="Technician">
+        <Field label="Technician" error={fieldError(m.error, 'assigned_technician_id')}>
           <Combobox value={form.assigned_technician_id} onChange={(v) => setForm({ ...form, assigned_technician_id: v })} options={techOptions} placeholder="Assign later" aria-label="Technician" searchable />
         </Field>
         <Field label="Notes">

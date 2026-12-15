@@ -4,19 +4,21 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from 'i18next';
 import {
-  AlertTriangle, ArrowRight, CalendarCheck, CalendarClock, CheckCircle2, ClipboardCheck, IndianRupee, PackageCheck, Plus, UserX, Users, Wallet, XCircle,
+  AlertTriangle, ArrowRight, Bell, CalendarCheck, CalendarClock, CheckCircle2, ClipboardCheck, IndianRupee, PackageCheck, Plus, ListChecks, UserX, Users, Wallet,
 } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, type Envelope } from '@/lib/api';
-import { moneyWhole as money, moneyShort, qty } from '@/lib/format';
+import { moneyWhole as money, moneyShort, qty, relative } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/auth/AuthProvider';
 import { useLookups } from '@/lib/hooks';
 import { Avatar, Badge, Button, Card, EmptyState, PageHeader, QueryState, Select } from '@/components/ui';
 import { StatusBadge, Stars } from '@/components/domain';
+import { AlertDot, AlertRays } from '@/components/AlertRays';
 import { Hint } from '@/components/tutorial';
 import type { Priority } from '@/lib/types';
 import { JobUpdatesStrip } from './JobUpdatesStrip';
+import { isOld, useApprovalSummary } from '@/pages/approvals/useApprovals';
 
 interface TodayVisit {
   id: number;
@@ -119,19 +121,19 @@ export default function Dashboard() {
             <Attention d={d} />
             <TodayTiles d={d} />
 
-            <div className="grid gap-6 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
               {can('jobs.view') && <TodayVisits d={d} />}
               <Pipeline d={d} className={can('jobs.view') ? '' : 'lg:col-span-3'} />
             </div>
 
             {can('jobs.view') && <Locations d={d} />}
 
-            <div className="grid gap-6 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
               <Trend d={d} className={d.revenue ? 'lg:col-span-2' : 'lg:col-span-3'} />
               {d.revenue && <Money revenue={d.revenue} />}
             </div>
 
-            <div className="grid gap-6 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
               <Team d={d} />
               <LowStock d={d} />
             </div>
@@ -191,9 +193,19 @@ function Locations({ d }: { d: DashboardData }) {
 /** What needs someone's action now – big, plain and clickable. */
 function Attention({ d }: { d: DashboardData }) {
   const { t } = useTranslation();
+  // Cancellation and resume requests and blocked pending jobs: one card, decided on /approvals.
   const { can } = useAuth();
+  const approvals = useApprovalSummary().data;
   const items = [
-    { show: (d.jobs.by_status.cancel_requested ?? 0) > 0 && can('jobs.approve_cancel'), to: '/jobs?status=cancel_requested', icon: <XCircle className="h-5 w-5" />, count: d.jobs.by_status.cancel_requested ?? 0, text: t('dashboard.att.cancel', 'Cancellations to approve'), action: t('dashboard.att.cancelAction', 'Approve or reject'), tone: 'red' as const },
+    {
+      show: (approvals?.total ?? 0) > 0,
+      to: '/approvals',
+      icon: <ListChecks className="h-5 w-5" />,
+      count: approvals?.total ?? 0,
+      text: t('dashboard.att.approvals', 'Job approvals'),
+      action: approvals?.oldest ? t('dashboard.att.approvalsAction', 'Waiting since {{when}}', { when: relative(approvals.oldest) }) : t('dashboard.att.approvalsOpen', 'Approve or reject'),
+      tone: isOld(approvals?.oldest ?? null) ? ('red' as const) : ('amber' as const),
+    },
     { show: d.jobs.overdue > 0, to: '/jobs?quick=overdue&sort=scheduled', icon: <CalendarClock className="h-5 w-5" />, count: d.jobs.overdue, text: t('dashboard.att.overdue', 'Visits overdue'), action: t('dashboard.att.overdueAction', 'Reschedule or attend'), tone: 'red' },
     { show: d.jobs.unassigned > 0, to: '/jobs?quick=unassigned', icon: <UserX className="h-5 w-5" />, count: d.jobs.unassigned, text: t('dashboard.att.unassigned', 'Jobs without a technician'), action: t('dashboard.att.unassignedAction', 'Assign a technician'), tone: 'amber' },
     { show: d.cash.pending_verification > 0 && can('cash.verify'), to: '/accounts/cash-close?status=submitted', icon: <Wallet className="h-5 w-5" />, count: d.cash.pending_verification, text: t('dashboard.att.cash', 'Cash handovers to check'), action: t('dashboard.att.cashAction', 'Verify cash close'), tone: 'amber' },
@@ -208,24 +220,42 @@ function Attention({ d }: { d: DashboardData }) {
       </div>
     );
   }
+  const urgent = items.find((i) => i.tone === 'red');
+  const waiting = items.reduce((sum, i) => sum + i.count, 0);
   return (
-    <section aria-label={t('dashboard.att.title', 'Needs attention')}>
-      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">{t('dashboard.att.title', 'Needs attention')}</h2>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section
+      aria-label={t('dashboard.att.title', 'Needs attention')}
+      className={cn('rounded-2xl border p-3 sm:p-4', urgent ? 'border-red-200 bg-gradient-to-b from-red-50 to-red-50/40' : 'border-amber-200 bg-amber-50/50')}
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className={cn('relative ml-1 flex h-7 w-7 items-center justify-center', urgent ? 'text-red-600' : 'text-amber-600')}>
+          {urgent && <AlertRays />}
+          <Bell className={cn('h-5 w-5 origin-top fill-current', urgent && 'motion-safe:animate-alert-ring')} />
+        </span>
+        <h2 className="text-base font-semibold text-slate-900">{t('dashboard.att.title', 'Needs attention')}</h2>
+        <span className={cn('rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums', urgent ? 'bg-red-600 text-white' : 'bg-amber-100 text-amber-800')}>
+          {t('dashboard.att.waiting', '{{n}} pending', { n: waiting.toLocaleString('en-IN') })}
+        </span>
+        <Link to={(urgent ?? items[0]!).to} className={cn('group ml-auto flex items-center gap-1 rounded text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500', urgent ? 'text-red-700' : 'text-amber-800')}>
+          {t('dashboard.att.act', 'Take action')} <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
+        </Link>
+      </div>
+      <div className={cn('grid gap-3 sm:grid-cols-2', items.length === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}>
         {items.map((i) => (
           <Link
             key={i.to}
             to={i.to}
             className={cn(
-              'group flex items-center gap-4 rounded-xl border bg-white p-4 shadow-card transition hover:shadow-lift',
-              i.tone === 'red' ? 'border-red-200 hover:border-red-300' : 'border-amber-200 hover:border-amber-300',
+              'group relative flex items-center gap-4 rounded-xl border bg-white p-4 transition hover:shadow-lift',
+              i.tone === 'red' ? 'border-red-300 shadow-[0_2px_10px_-2px_rgb(239_68_68/0.35)] hover:border-red-400' : 'border-amber-200 shadow-card hover:border-amber-300',
             )}
           >
+            <AlertDot live={i.tone === 'red'} className={cn('absolute right-3 top-3', i.tone === 'red' ? 'bg-red-500' : 'bg-amber-400')} />
             <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', i.tone === 'red' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600')}>{i.icon}</span>
             <div className="min-w-0 flex-1">
               <p className="flex items-baseline gap-2">
                 <span className="text-2xl font-bold tabular-nums text-slate-900">{i.count}</span>
-                <span className="truncate text-sm font-medium text-slate-700">{i.text}</span>
+                <span className="text-sm font-medium leading-snug text-slate-700">{i.text}</span>
               </p>
               <p className={cn('mt-0.5 flex items-center gap-1 text-xs font-medium', i.tone === 'red' ? 'text-red-700' : 'text-amber-700')}>
                 {i.action} <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
@@ -306,7 +336,7 @@ function TodayVisits({ d }: { d: DashboardData }) {
         <ul className="divide-y divide-slate-100">
           {d.today.visits.map((v) => (
             <li key={v.id}>
-              <Link to={`/jobs/${v.id}`} className="flex items-center gap-4 px-5 py-3 hover:bg-slate-50">
+              <Link to={`/jobs/${v.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 py-3 hover:bg-slate-50 sm:flex-nowrap">
                 <p className="w-16 shrink-0 text-sm font-semibold tabular-nums text-slate-900">{time(v.scheduled_at)}</p>
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2 truncate text-sm font-medium text-slate-900">
@@ -328,7 +358,7 @@ function TodayVisits({ d }: { d: DashboardData }) {
                     <Badge tone="amber">{t('dashboard.noTech', 'No technician')}</Badge>
                   )}
                 </div>
-                <div className="w-24 shrink-0 text-right">
+                <div className="w-full shrink-0 pl-20 sm:w-auto sm:min-w-24 sm:pl-0 sm:text-right">
                   <StatusBadge status={v.status} />
                 </div>
               </Link>
@@ -484,7 +514,8 @@ function Team({ d }: { d: DashboardData }) {
       actions={d.rating ? <span className="flex items-center gap-2 text-xs text-slate-500">{t('dashboard.avgRating')} <Stars rating={d.rating} /> {d.rating}</span> : undefined}
     >
       {rows.length ? (
-        <table className="min-w-full text-sm">
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-5 py-2.5 text-left font-semibold">{t('common.technician')}</th>
@@ -518,7 +549,8 @@ function Team({ d }: { d: DashboardData }) {
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
       ) : (
         <EmptyState title={t('dashboard.noVisits')} message={t('dashboard.noVisitsHint')} />
       )}
