@@ -93,6 +93,8 @@ interface NavItem {
   code?: string;
   /** Items waiting there (single items), shown after the label when above zero. */
   count?: number;
+  /** Too much is waiting: the count blinks so it is noticed from any page. */
+  urgent?: boolean;
 }
 
 /** A labelled block of the sidebar ("Service", "Finance"…). */
@@ -147,7 +149,7 @@ function useNav(): NavSection[] {
     {
       items: [
         { to: '/dashboard', code: 'D', label: t('nav.dashboard'), icon: icon(LayoutDashboard), show: can('dashboard.view') },
-        { to: '/approvals', code: 'W', label: t('nav.approvals'), icon: icon(ListChecks), show: can('dashboard.view') && decides, count: approvals?.total },
+        { to: '/approvals', code: 'W', label: t('nav.approvals'), icon: icon(ListChecks), show: can('dashboard.view') && decides, count: approvals?.total, urgent: (approvals?.total ?? 0) > APPROVALS_URGENT },
       ],
     },
     {
@@ -274,6 +276,19 @@ function visible(sections: NavSection[]): NavSection[] {
 }
 
 const COLLAPSE_KEY = 'servon.sidebar.collapsed';
+
+/** More job approvals than this waiting, and the sidebar count blinks. */
+const APPROVALS_URGENT = 3;
+
+/** A small red dot with a pulsing ring (still for people who turn motion off). */
+function Blink() {
+  return (
+    <span className="relative flex h-2.5 w-2.5">
+      <span aria-hidden className="absolute inset-0 rounded-full bg-red-500 motion-safe:animate-ping" />
+      <span className="relative h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-navy-900" />
+    </span>
+  );
+}
 
 function itemClass(active: boolean, collapsed: boolean) {
   return cn(
@@ -423,13 +438,29 @@ function Sidebar({ sections, collapsed, onToggle, onExpand, onNews, mobile }: { 
                     {({ isActive }) => (
                       <>
                         <ActiveBar show={isActive} />
-                        {item.icon}
+                        {collapsed && item.urgent && item.count ? (
+                          <span className="relative">
+                            {item.icon}
+                            <span className="absolute -right-1 -top-1">
+                              <Blink />
+                            </span>
+                          </span>
+                        ) : (
+                          item.icon
+                        )}
                         {!collapsed && <span className="truncate">{item.label}</span>}
                         {!collapsed && !!item.count ? (
                           <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                            <span className="rounded-full bg-amber-400/15 px-1.5 text-[11px] font-semibold tabular-nums text-amber-200" title={`${item.count} waiting`}>
-                              {item.count.toLocaleString('en-IN')}
-                            </span>
+                            {item.urgent ? (
+                              <span className="relative flex" title={`${item.count} waiting`}>
+                                <span aria-hidden className="absolute inset-0 rounded-full bg-red-500 motion-safe:animate-ping" />
+                                <span className="relative rounded-full bg-red-500 px-1.5 text-[11px] font-semibold tabular-nums text-white">{item.count.toLocaleString('en-IN')}</span>
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-amber-400/15 px-1.5 text-[11px] font-semibold tabular-nums text-amber-200" title={`${item.count} waiting`}>
+                                {item.count.toLocaleString('en-IN')}
+                              </span>
+                            )}
                             {item.code && <CodeBadge code={item.code} on={isActive} />}
                           </span>
                         ) : (

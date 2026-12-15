@@ -9,6 +9,7 @@ import { RichTextField } from '@/components/RichText';
 import { ModelField, ProductCategoryField, ProductFields, emptyProduct, productPayload, unitDraft, type ProductDraft } from '@/pages/customers/CustomerForm';
 import { Hint } from '@/components/tutorial';
 import { JobPhotosEditor } from './JobPhotos';
+import { useDropApproval } from '@/pages/approvals/useApprovals';
 
 /** The dialogs opened from the job detail page. Each one does one job-level action. */
 
@@ -258,8 +259,8 @@ export function AssignDialog({ job, open, onClose }: { job: Job; open: boolean; 
   const techOptions = useTechOptions();
   const [tech, setTech] = useState(String(job.assigned_technician_id ?? ''));
   const [when, setWhen] = useState(toLocalInput(job.scheduled_at));
-  const m = useApiMutation((body: object) => api.patch(`/jobs/${job.id}/assign`, body), { invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
-  const auto = useApiMutation(() => api.post(`/jobs/${job.id}/auto-assign`), { invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const m = useApiMutation((body: object) => api.patch(`/jobs/${job.id}/assign`, body), { invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: onClose });
+  const auto = useApiMutation(() => api.post(`/jobs/${job.id}/auto-assign`), { invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: onClose });
   const unassign = useApiMutation(() => api.post(`/jobs/${job.id}/unassign`), { invalidate: [['job', String(job.id)], ['jobs'], ['job-quick-counts']], onSuccess: onClose });
   return (
     <Modal
@@ -305,7 +306,7 @@ export function AssignDialog({ job, open, onClose }: { job: Job; open: boolean; 
 /** Parks the job until a part arrives; opened again, it corrects the note. */
 export function PartPendingDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   const [note, setNote] = useState(job.part_pending_note ?? '');
-  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/part-pending`, body), { invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/part-pending`, body), { invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: onClose });
   return (
     <Modal
       open
@@ -423,7 +424,7 @@ export function SetStatusDialog({ job, onClose }: { job: Job; onClose: () => voi
 export function RescheduleDialog({ job, open, onClose }: { job: Job; open: boolean; onClose: () => void }) {
   const [when, setWhen] = useState(toLocalInput(job.scheduled_at));
   const [reason, setReason] = useState('');
-  const m = useApiMutation((body: object) => api.patch(`/jobs/${job.id}/reschedule`, body), { invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const m = useApiMutation((body: object) => api.patch(`/jobs/${job.id}/reschedule`, body), { invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: onClose });
   // The same dialog sets the first visit date; it's only a "reschedule" once there is one.
   const first = !job.scheduled_at;
   return (
@@ -458,7 +459,8 @@ export function RescheduleDialog({ job, open, onClose }: { job: Job; open: boole
 /** Closes the job as cancelled. It can't be saved without a reason; approving starts from the technician's. */
 export function CancelDialog({ job, approving = false, onClose }: { job: Job; approving?: boolean; onClose: () => void }) {
   const [reason, setReason] = useState(approving ? job.cancel_reason ?? '' : '');
-  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/cancel${approving ? '/approve' : ''}`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const drop = useDropApproval();
+  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/cancel${approving ? '/approve' : ''}`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: () => { drop(job.id); onClose(); } });
   return (
     <Modal
       open
@@ -487,7 +489,8 @@ export function CancelDialog({ job, approving = false, onClose }: { job: Job; ap
 /** Keeps the job open: it goes back to Pending and the technician sees why. */
 export function RejectCancelDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   const [note, setNote] = useState('');
-  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/cancel/reject`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const drop = useDropApproval();
+  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/cancel/reject`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: () => { drop(job.id); onClose(); } });
   return (
     <Modal
       open
@@ -515,7 +518,8 @@ export function RejectCancelDialog({ job, onClose }: { job: Job; onClose: () => 
 /** The job stays pending with its technician; they're told why they can't go back yet. */
 export function RejectResumeDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   const [note, setNote] = useState('');
-  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/resume/reject`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs']], onSuccess: onClose });
+  const drop = useDropApproval();
+  const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/resume/reject`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['approvals']], onSuccess: () => { drop(job.id); onClose(); } });
   return (
     <Modal
       open

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from 'i18next';
 import {
-  AlertTriangle, ArrowRight, CalendarCheck, CalendarClock, CheckCircle2, ClipboardCheck, IndianRupee, PackageCheck, Plus, ListChecks, UserX, Users,
+  AlertTriangle, ArrowRight, CalendarCheck, CalendarClock, CheckCircle2, ClipboardCheck, IndianRupee, PackageCheck, Plus, ListChecks, UserX, Users, Wallet,
 } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, type Envelope } from '@/lib/api';
@@ -192,7 +192,8 @@ function Locations({ d }: { d: DashboardData }) {
 /** What needs someone's action now – big, plain and clickable. */
 function Attention({ d }: { d: DashboardData }) {
   const { t } = useTranslation();
-  // Cancellations, resume requests, blocked pending jobs, claims, cash and leave: one card, decided on /approvals.
+  // Cancellation and resume requests and blocked pending jobs: one card, decided on /approvals.
+  const { can } = useAuth();
   const approvals = useApprovals().data;
   const items = [
     {
@@ -200,12 +201,13 @@ function Attention({ d }: { d: DashboardData }) {
       to: '/approvals',
       icon: <ListChecks className="h-5 w-5" />,
       count: approvals?.total ?? 0,
-      text: t('dashboard.att.approvals', 'To approve'),
+      text: t('dashboard.att.approvals', 'Job approvals'),
       action: approvals?.oldest ? t('dashboard.att.approvalsAction', 'Waiting since {{when}}', { when: relative(approvals.oldest) }) : t('dashboard.att.approvalsOpen', 'Approve or reject'),
       tone: isOld(approvals?.oldest ?? null) ? ('red' as const) : ('amber' as const),
     },
     { show: d.jobs.overdue > 0, to: '/jobs?quick=overdue&sort=scheduled', icon: <CalendarClock className="h-5 w-5" />, count: d.jobs.overdue, text: t('dashboard.att.overdue', 'Visits overdue'), action: t('dashboard.att.overdueAction', 'Reschedule or attend'), tone: 'red' },
     { show: d.jobs.unassigned > 0, to: '/jobs?quick=unassigned', icon: <UserX className="h-5 w-5" />, count: d.jobs.unassigned, text: t('dashboard.att.unassigned', 'Jobs without a technician'), action: t('dashboard.att.unassignedAction', 'Assign a technician'), tone: 'amber' },
+    { show: d.cash.pending_verification > 0 && can('cash.verify'), to: '/accounts/cash-close?status=submitted', icon: <Wallet className="h-5 w-5" />, count: d.cash.pending_verification, text: t('dashboard.att.cash', 'Cash handovers to check'), action: t('dashboard.att.cashAction', 'Verify cash close'), tone: 'amber' },
     { show: d.inventory.low_stock_count > 0, to: '/inventory?tab=stock&low_stock=1', icon: <AlertTriangle className="h-5 w-5" />, count: d.inventory.low_stock_count, text: t('dashboard.att.stock', 'Items running low'), action: t('dashboard.att.stockAction', 'Reorder stock'), tone: 'amber' },
   ].filter((i) => i.show);
 

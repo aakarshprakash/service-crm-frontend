@@ -6,6 +6,7 @@ import {
 import { api } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { useApiMutation } from '@/lib/hooks';
+import { useDropApproval } from '@/pages/approvals/useApprovals';
 import { date, dateParts, dateTime, daysFromToday, label, money, time } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { Job } from '@/lib/types';
@@ -137,8 +138,9 @@ function paymentLine(job: Job): ReactNode {
 function StageActions({ job, manage, onOpen }: { job: Job; manage: boolean; onOpen: (d: JobDialog) => void }) {
   const { can } = useAuth();
   const key = ['job', String(job.id)];
-  const received = useApiMutation(() => api.post(`/jobs/${job.id}/part-received`), { invalidate: [key, ['jobs']] });
-  const resume = useApiMutation(() => api.post(`/jobs/${job.id}/resume/approve`), { invalidate: [key, ['jobs']] });
+  const drop = useDropApproval();
+  const received = useApiMutation(() => api.post(`/jobs/${job.id}/part-received`), { invalidate: [key, ['jobs'], ['approvals']], onSuccess: () => drop(job.id) });
+  const resume = useApiMutation(() => api.post(`/jobs/${job.id}/resume/approve`), { invalidate: [key, ['jobs'], ['approvals']], onSuccess: () => drop(job.id) });
   const stage = stageOf(job);
   const nobodyToDecide = <p className="text-sm font-medium text-slate-600">Waiting for an admin, coordinator or head engineer.</p>;
   // Not while a visit runs: the server refuses to move a job mid-visit.
