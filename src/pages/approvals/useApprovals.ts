@@ -41,7 +41,18 @@ export interface Approvals {
   kinds: Partial<Record<ApprovalKind, ApprovalKindData>>;
 }
 
+/** Just the number (GET /approvals/summary): one small query on the server, for what is on screen all day. */
+export interface ApprovalSummary {
+  total: number;
+  oldest: string | null;
+  /** Settings → Preferences → Jobs: whether the sidebar item may glow red. */
+  alert: boolean;
+}
+
+/** Covers the list and the summary: invalidate this after a decision. */
 export const APPROVALS_KEY = ['approvals'];
+const LIST_KEY = [...APPROVALS_KEY, 'list'];
+const SUMMARY_KEY = [...APPROVALS_KEY, 'summary'];
 
 /** True for anyone who decides at least one kind. */
 export function useDecidesSomething(): boolean {
@@ -49,13 +60,24 @@ export function useDecidesSomething(): boolean {
   return Object.values(APPROVAL_ABILITY).some((a) => can(a));
 }
 
-/** Refreshed every minute, so the sidebar count follows decisions made elsewhere. */
-export function useApprovals(enabled = true) {
+/** The full list, for the Approvals page only. Refreshed every minute while the page is open and in view. */
+export function useApprovals() {
+  return useQuery({
+    queryKey: LIST_KEY,
+    queryFn: () => api.get<Envelope<Approvals>>('/approvals').then((r) => r.data),
+    enabled: useDecidesSomething(),
+    refetchInterval: 60_000,
+  });
+}
+
+/** The count, for the sidebar and the dashboard (one shared request a minute, none while the tab is in the background). */
+export function useApprovalSummary(enabled = true) {
   const decides = useDecidesSomething();
   return useQuery({
-    queryKey: APPROVALS_KEY,
-    queryFn: () => api.get<Envelope<Approvals>>('/approvals').then((r) => r.data),
+    queryKey: SUMMARY_KEY,
+    queryFn: () => api.get<Envelope<ApprovalSummary>>('/approvals/summary').then((r) => r.data),
     enabled: enabled && decides,
+    staleTime: 55_000,
     refetchInterval: 60_000,
   });
 }
@@ -65,8 +87,8 @@ export function useApprovals(enabled = true) {
  * linger until the refetch the caller's invalidation starts comes back.
  */
 export function dropApproval(qc: QueryClient, jobId: number) {
-  qc.setQueryData<Approvals>(APPROVALS_KEY, (data) => {
-    if (!data) return data;
+  const data = qc.getQueryData<Approvals>(LIST_KEY);
+  if (data?.kinds && Object.values(data.kinds).some((k) => k?.items.some((i) => i.id === jobId))) {
     const kinds: Approvals['kinds'] = {};
     let total = 0;
     for (const [k, v] of Object.entries(data.kinds) as [ApprovalKind, ApprovalKindData][]) {
@@ -76,8 +98,9 @@ export function dropApproval(qc: QueryClient, jobId: number) {
       total += count;
     }
     const oldest = Object.values(kinds).map((v) => v?.oldest).filter((s): s is string => !!s).sort()[0] ?? null;
-    return { total, oldest, kinds };
-  });
+    qc.setQueryData<Approvals>(LIST_KEY, { total, oldest, kinds });
+    qc.setQueryData<ApprovalSummary>(SUMMARY_KEY, (s) => s && { ...s, total, oldest });
+  }
 }
 
 /** dropApproval bound to the query client, for a mutation's onSuccess. */

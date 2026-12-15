@@ -18,7 +18,7 @@ import { AlertDot, AlertRays } from '@/components/AlertRays';
 import { Hint } from '@/components/tutorial';
 import type { Priority } from '@/lib/types';
 import { JobUpdatesStrip } from './JobUpdatesStrip';
-import { isOld, useApprovals } from '@/pages/approvals/useApprovals';
+import { isOld, useApprovalSummary } from '@/pages/approvals/useApprovals';
 
 interface TodayVisit {
   id: number;
@@ -195,7 +195,7 @@ function Attention({ d }: { d: DashboardData }) {
   const { t } = useTranslation();
   // Cancellation and resume requests and blocked pending jobs: one card, decided on /approvals.
   const { can } = useAuth();
-  const approvals = useApprovals().data;
+  const approvals = useApprovalSummary().data;
   const items = [
     {
       show: (approvals?.total ?? 0) > 0,

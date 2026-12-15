@@ -23,7 +23,7 @@ import { APP_VERSION, WhatsNew, useWhatsNew } from '@/components/whatsNew';
 import { useSparesSummary } from '@/pages/spares/sparesParts';
 import { STEPS, stepCount, type StepKey } from '@/pages/spares/sparesSteps';
 import { AlertDot, AlertRays } from '@/components/AlertRays';
-import { useApprovals, useDecidesSomething } from '@/pages/approvals/useApprovals';
+import { useApprovalSummary, useDecidesSomething } from '@/pages/approvals/useApprovals';
 
 interface NavChild {
   to: string;
@@ -116,7 +116,7 @@ function useNav(): NavSection[] {
   const spares = useSparesSummary({}, !!user && can('spares.view') && pathname.startsWith('/spares')).data;
   // What waits for this person's decision, counted beside "Approvals".
   const decides = useDecidesSomething();
-  const approvals = useApprovals(!!user && user.role !== 'technician' && user.role !== 'super_admin' && can('dashboard.view')).data;
+  const approvals = useApprovalSummary(!!user && user.role !== 'technician' && user.role !== 'super_admin' && can('dashboard.view')).data;
   if (!user) return [];
 
   if (user.role === 'super_admin') {
@@ -150,7 +150,7 @@ function useNav(): NavSection[] {
     {
       items: [
         { to: '/dashboard', code: 'D', label: t('nav.dashboard'), icon: icon(LayoutDashboard), show: can('dashboard.view') },
-        { to: '/approvals', code: 'W', label: t('nav.approvals'), icon: icon(ListChecks), show: can('dashboard.view') && decides, count: approvals?.total, urgent: (approvals?.total ?? 0) > APPROVALS_URGENT },
+        { to: '/approvals', code: 'W', label: t('nav.approvals'), icon: icon(ListChecks), show: can('dashboard.view') && decides, count: approvals?.total, urgent: (approvals?.alert ?? true) && (approvals?.total ?? 0) > APPROVALS_URGENT },
       ],
     },
     {

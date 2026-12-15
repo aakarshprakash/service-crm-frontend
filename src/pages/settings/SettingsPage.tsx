@@ -59,7 +59,7 @@ interface SettingsData {
     jobs?: {
       require_signature: boolean; require_punch_in?: boolean; age_warning?: number; age_old?: number; age_critical?: number;
       resume_needs_approval?: boolean; auto_close_visits_at?: string | null; tech_hide_closed_after_days?: number;
-      tech_keep_until_feedback?: boolean; edit_completed?: boolean; manual_status?: boolean;
+      tech_keep_until_feedback?: boolean; manual_status?: boolean; approvals_alert?: boolean;
     };
     tech_app?: { show_leave?: boolean; gst_bills?: boolean };
   };
@@ -840,7 +840,7 @@ function Preferences({ data }: { data: SettingsData }) {
   const [next, setNext] = useState(savedNext);
   useEffect(() => setNext(savedNext), [savedNext]);
   const changedNext = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== savedNext[k as NumberType]));
-  const m = useApiMutation(() => api.put('/settings/preferences', { ...s, next_numbers: changedNext }), { invalidate: [['settings'], ['lookups'], ['job-quick-counts'], ['location-analysis']], toastValidation: false, onSuccess: () => refresh() });
+  const m = useApiMutation(() => api.put('/settings/preferences', { ...s, next_numbers: changedNext }), { invalidate: [['settings'], ['lookups'], ['job-quick-counts'], ['location-analysis'], ['approvals']], toastValidation: false, onSuccess: () => refresh() });
   const e = (n: string) => fieldError(m.error, n);
   const dirty = JSON.stringify(s) !== JSON.stringify(data.settings) || Object.keys(changedNext).length > 0;
   const numberProps = (type: NumberType) => ({ next: next[type], onNext: (n: number) => setNext({ ...next, [type]: n }) });
@@ -908,6 +908,12 @@ function Preferences({ data }: { data: SettingsData }) {
           desc="Only pick technicians who have punched in today."
           checked={!!s.auto_assign_on_duty_only}
           onChange={(v) => setS({ ...s, auto_assign_on_duty_only: v })}
+        />
+        <SettingRow
+          title="Sidebar alert for approvals"
+          desc="Approvals in the sidebar glows red while more than 3 jobs are waiting for a decision. Off: only the number is shown."
+          checked={s.jobs?.approvals_alert ?? true}
+          onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, approvals_alert: v } })}
         />
       </SettingGroup>
 
