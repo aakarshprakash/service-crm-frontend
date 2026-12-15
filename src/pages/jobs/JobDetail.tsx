@@ -111,18 +111,15 @@ export default function JobDetail() {
             actions={
               <>
                 {editable && <EditButton onClick={() => setDialog('edit')} />}
-                {can('jobs.manage') && job.status === 'completed' && (lookups?.job_edit_completed ? (
+                {/* A completed job is corrected in place; it is reopened only when more work is needed. */}
+                {can('jobs.manage') && job.status === 'completed' && (
                   <>
                     <EditButton onClick={() => setDialog('edit')} />
                     <Button variant="secondary" onClick={() => setDialog('reopen')}>
-                      Reopen job
+                      Reopen for more work
                     </Button>
                   </>
-                ) : (
-                  <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setDialog('reopen')}>
-                    Edit job
-                  </Button>
-                ))}
+                )}
                 {can('jobs.manage') && lookups?.job_manual_status && !['in_progress', 'cancel_requested'].includes(job.status) && (
                   <Button variant="secondary" onClick={() => setDialog('status')}>
                     Change status

@@ -952,12 +952,6 @@ function Preferences({ data }: { data: SettingsData }) {
           onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, tech_keep_until_feedback: v } })}
         />
         <SettingRow
-          title="Edit completed jobs"
-          desc="The office can correct a completed job, such as a wrong serial number, without reopening it. A reason is asked for and kept in the job’s activity."
-          checked={!!s.jobs?.edit_completed}
-          onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, edit_completed: v } })}
-        />
-        <SettingRow
           title="Change a job’s status from the office"
           desc="Shows Change status on the job page, to set any status, such as completing a job reopened by mistake. A reason is asked for and kept in the job’s activity. The technician and customer are not messaged."
           checked={!!s.jobs?.manual_status}
