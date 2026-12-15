@@ -22,6 +22,7 @@ import { PageErrorBoundary } from '@/components/PageErrorBoundary';
 import { APP_VERSION, WhatsNew, useWhatsNew } from '@/components/whatsNew';
 import { useSparesSummary } from '@/pages/spares/sparesParts';
 import { STEPS, stepCount, type StepKey } from '@/pages/spares/sparesSteps';
+import { AlertDot, AlertRays } from '@/components/AlertRays';
 import { useApprovals, useDecidesSomething } from '@/pages/approvals/useApprovals';
 
 interface NavChild {
@@ -93,7 +94,7 @@ interface NavItem {
   code?: string;
   /** Items waiting there (single items), shown after the label when above zero. */
   count?: number;
-  /** Too much is waiting: the count blinks so it is noticed from any page. */
+  /** Too much is waiting: the item glows red so it is noticed from any page. */
   urgent?: boolean;
 }
 
@@ -277,16 +278,16 @@ function visible(sections: NavSection[]): NavSection[] {
 
 const COLLAPSE_KEY = 'servon.sidebar.collapsed';
 
-/** More job approvals than this waiting, and the sidebar count blinks. */
+/** More job approvals than this waiting, and the sidebar item glows red. */
 const APPROVALS_URGENT = 3;
 
-/** A small red dot with a pulsing ring (still for people who turn motion off). */
-function Blink() {
+/** Red outline and glow on an item with too much waiting; it stops moving once that page is open. */
+function UrgentGlow({ still }: { still: boolean }) {
   return (
-    <span className="relative flex h-2.5 w-2.5">
-      <span aria-hidden className="absolute inset-0 rounded-full bg-red-500 motion-safe:animate-ping" />
-      <span className="relative h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-navy-900" />
-    </span>
+    <>
+      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-lg bg-red-500/10 ring-1 ring-inset ring-red-500/70" />
+      {!still && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-lg shadow-alert ring-1 ring-inset ring-red-400 motion-safe:animate-alert-glow" />}
+    </>
   );
 }
 
@@ -437,23 +438,22 @@ function Sidebar({ sections, collapsed, onToggle, onExpand, onNews, mobile }: { 
                   <NavLink key={item.to} to={item.to} end={item.end} title={collapsed ? item.label : undefined} className={({ isActive }) => itemClass(isActive, collapsed)}>
                     {({ isActive }) => (
                       <>
+                        {item.urgent && <UrgentGlow still={isActive} />}
                         <ActiveBar show={isActive} />
                         {collapsed && item.urgent && item.count ? (
                           <span className="relative">
                             {item.icon}
-                            <span className="absolute -right-1 -top-1">
-                              <Blink />
-                            </span>
+                            <AlertDot live={!isActive} className="absolute -right-1 -top-1 h-2.5 w-2.5 bg-red-500" />
                           </span>
                         ) : (
                           item.icon
                         )}
                         {!collapsed && <span className="truncate">{item.label}</span>}
                         {!collapsed && !!item.count ? (
-                          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                          <span className={cn('ml-auto flex shrink-0 items-center', item.urgent ? 'gap-3' : 'gap-1.5')}>
                             {item.urgent ? (
                               <span className="relative flex" title={`${item.count} waiting`}>
-                                <span aria-hidden className="absolute inset-0 rounded-full bg-red-500 motion-safe:animate-ping" />
+                                {!isActive && <AlertRays />}
                                 <span className="relative rounded-full bg-red-500 px-1.5 text-[11px] font-semibold tabular-nums text-white">{item.count.toLocaleString('en-IN')}</span>
                               </span>
                             ) : (
