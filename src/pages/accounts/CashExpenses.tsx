@@ -38,7 +38,8 @@ export function claimTotals(summary: CashSummary) {
   return {
     pending,
     pendingTotal: sum(pending),
-    approvedTotal: sum(claims.filter((c) => c.status === 'approved')),
+    // What the office entered for them comes off their cash like an approved claim.
+    approvedTotal: sum(claims.filter((c) => c.status === 'approved')) + sum(summary.office_expenses ?? []),
   };
 }
 
@@ -144,11 +145,38 @@ function Line({ label, amount, minus, pending }: SlipLine) {
 export function SettlementDetails(props: Handlers) {
   return (
     <div className="space-y-4 text-sm">
+      <TotalExpenses summary={props.summary} />
       <ClaimList {...props} />
-      <PaidList summary={props.summary} folds={props.folds} onRemove={props.onRemoveAdvance} />
       <OfficeExpenseList summary={props.summary} folds={props.folds} onChange={props.onOfficeChange} />
+      <PaidList summary={props.summary} folds={props.folds} onRemove={props.onRemoveAdvance} />
+      <TotalCollected summary={props.summary} />
       <ReceiptList summary={props.summary} folds={props.folds} />
     </div>
+  );
+}
+
+/** Approved expenses plus what the office entered for them, as one pill above both: the total that comes off their cash. Shown once there are two kinds to add up. */
+function TotalExpenses({ summary }: { summary: CashSummary }) {
+  if (!summary.office_expenses?.length) return null;
+  return (
+    <p className="px-3">
+      <Badge tone="red">
+        Total expenses<strong className="tabular-nums">{money(claimTotals(summary).approvedTotal)}</strong>
+      </Badge>
+    </p>
+  );
+}
+
+/** Everything received from customers as one pill above the list of receipts. */
+function TotalCollected({ summary }: { summary: CashSummary }) {
+  const rows = summary.payments ?? [];
+  if (!rows.length) return null;
+  return (
+    <p className="px-3">
+      <Badge tone="green">
+        Total collected <strong className="tabular-nums">{money(sum(rows))}</strong>
+      </Badge>
+    </p>
   );
 }
 
@@ -183,16 +211,25 @@ interface SectionProps {
   /** Stays visible while the section is closed. */
   summary?: React.ReactNode;
   startOpen?: boolean;
+  /** Money going out of their cash reads red, money coming in green. */
+  tone?: 'red' | 'green';
   children: React.ReactNode;
 }
 
-function Section({ id, folds, title, total, hint, summary, startOpen = false, children }: SectionProps) {
+const SECTION_TONE = {
+  red: { border: 'border-red-600', text: 'text-red-700' },
+  green: { border: 'border-emerald-600', text: 'text-emerald-700' },
+  none: { border: 'border-navy-900', text: 'text-navy-900' },
+};
+
+function Section({ id, folds, title, total, hint, summary, startOpen = false, tone, children }: SectionProps) {
   const open = folds.chosen[id] ?? startOpen;
   const Icon = open ? Minus : Plus;
+  const colour = SECTION_TONE[tone ?? 'none'];
   return (
     <section>
-      <div className="border-b-2 border-navy-900 px-3 pb-2">
-        <h3 className="text-sm font-semibold text-navy-900">
+      <div className={`border-b-2 px-3 pb-2 ${colour.border}`}>
+        <h3 className={`text-sm font-semibold ${colour.text}`}>
           <button type="button" aria-expanded={open} onClick={() => folds.set(id, !open)} className="flex w-full items-center justify-between gap-4 rounded py-1 text-left">
             <span className="inline-flex items-center gap-2">
               <Icon className="h-4 w-4 shrink-0 text-brand-700" aria-hidden />
@@ -227,6 +264,7 @@ function ReceiptList({ summary, folds }: { summary: CashSummary; folds: Folds })
     <Section
       id="received"
       folds={folds}
+      tone="green"
       title={`Money received (${rows.length})`}
       total={money(sum(rows))}
       hint={rows.some((p) => p.method !== 'cash' && p.method !== 'cheque') ? 'Only cash and cheques are handed over. UPI and bank payments are listed to check.' : undefined}
@@ -361,6 +399,7 @@ function ClaimList({ summary, closeId, folds, onDecide, onRevert }: Handlers) {
     <Section
       id="expenses"
       folds={folds}
+      tone="red"
       title={`Expenses (${all.length})`}
       total={money(sum(all))}
       hint="Only approved expenses come off what they hand over."
@@ -392,7 +431,7 @@ function OfficeExpenseList({ summary, folds, onChange }: { summary: CashSummary;
   const rows = summary.office_expenses ?? [];
   if (!rows.length) return null;
   return (
-    <Section id="entered" folds={folds} title={`Entered on Expenses for them (${rows.length})`} total={money(sum(rows))} hint="Given by the office, so added to what they hand over. Their bills come off it.">
+    <Section id="entered" folds={folds} tone="red" title={`Entered on Expenses for them (${rows.length})`} total={money(sum(rows))} hint="Paid to them out of their cash, so these come off what they hand over, like their bills.">
       {rows.map((e) => (
         <li key={e.id} className={ROW}>
           <div className="min-w-0">

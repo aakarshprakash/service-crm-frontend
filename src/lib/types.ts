@@ -855,9 +855,9 @@ export interface CashSummary {
   /** Their expense claims not rejected (pending ones included): already taken off expected_in_hand. */
   expenses: number;
   expense_claims: CashSummaryClaim[];
-  /** Expenses the office entered for this technician: part of `advances`. `locked` once their handover is checked. */
+  /** Expenses the office entered for this technician: part of `expenses`. `locked` once their handover is checked. */
   office_expenses?: (Omit<Expense, 'created_at' | 'category' | 'branch' | 'user' | 'creator'> & { category: string | null; locked: boolean })[];
-  /** Paid by the office: added to their balance, their expenses come off it. Below zero, the office owes them. */
+  /** Cash the office gave them: added to their balance, their expenses (claims and what the office entered) come off it. Below zero, the office owes them. */
   advances?: number;
   advance_rows?: CashAdvanceRow[];
   expected_in_hand: number;
