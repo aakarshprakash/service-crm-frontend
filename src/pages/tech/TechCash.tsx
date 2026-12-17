@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
-import { AlertTriangle, CheckCircle2, Lock } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Lock, Wallet } from 'lucide-react';
 import { api, type Envelope, type Paginated } from '@/lib/api';
 import { fieldError, useApiMutation } from '@/lib/hooks';
 import { date, money, time, toMajor, toMinor, today } from '@/lib/format';
@@ -89,6 +89,40 @@ export default function TechCash() {
                 <span className="text-right text-xs tabular-nums text-slate-500">{money(s.credit)}</span>
               </div>
             </Card>
+
+            {s.wallet && (
+              <Card
+                title={
+                  <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    <Wallet className="h-4 w-4 text-violet-600" aria-hidden /> {t('cash.wallet')}
+                  </h2>
+                }
+              >
+                <div className="grid grid-cols-2 gap-y-2 text-sm">
+                  <span className="font-semibold">{t('cash.walletFree')}</span>
+                  <span className="text-right text-lg font-bold tabular-nums">{money(s.wallet.now.available)}</span>
+                  {!!s.wallet.now.held && (
+                    <>
+                      <span className="text-slate-500">{t('cash.walletHeld')}</span>
+                      <span className="text-right tabular-nums text-amber-800">{money(s.wallet.now.held)}</span>
+                    </>
+                  )}
+                  {!!s.wallet.added && (
+                    <>
+                      <span className="text-slate-500">{t('cash.walletAdded', { date: date(day) })}</span>
+                      <span className="text-right tabular-nums">+ {money(s.wallet.added)}</span>
+                    </>
+                  )}
+                  {!!s.wallet.spent && (
+                    <>
+                      <span className="text-slate-500">{t('cash.walletSpent', { date: date(day) })}</span>
+                      <span className="text-right tabular-nums">− {money(s.wallet.spent)}</span>
+                    </>
+                  )}
+                  <span className="col-span-2 text-xs text-slate-500">{t('cash.walletHint')}</span>
+                </div>
+              </Card>
+            )}
 
             {s.close ? (
               <Card>

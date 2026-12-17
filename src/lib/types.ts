@@ -166,6 +166,8 @@ export interface ExpenseClaim {
   expense_category_id: number;
   claim_date: string;
   amount: number;
+  /** The part their office wallet pays; only the rest comes off what they hand over. */
+  wallet_amount?: number;
   paid_from: 'cash_in_hand' | 'own_money';
   description: string | null;
   receipt_url: string | null;
@@ -823,10 +825,52 @@ export interface CashClose {
   deposits?: { id: number; amount: number; deposited_to: string; reference_no: string | null; deposit_date: string; remarks: string | null; recorder?: Named }[];
 }
 
+/** The money in a technician's office wallet. `held`: promised to expenses waiting for approval. */
+export interface WalletBalance {
+  balance: number;
+  held: number;
+  available: number;
+}
+
+/** One movement of a wallet: money in, money given back, or an expense paid from it. */
+export interface WalletRow {
+  key: string;
+  id: number;
+  type: 'topup' | 'return' | 'expense';
+  /** Expenses only: one still waiting has not left the wallet yet. */
+  status: 'pending' | 'approved' | null;
+  date: string;
+  amount: number;
+  /** The whole bill, when it is an expense: the wallet may pay only part of it. */
+  claim_amount: number | null;
+  method: ExpenseMethod | null;
+  reference_no: string | null;
+  category: string | null;
+  note: string | null;
+  by: string | null;
+  call_id: string | null;
+}
+
+/** A wallet on one day, shown beside that day's cash. It is in none of the cash figures. */
+export interface WalletDay {
+  opening: number;
+  added: number;
+  returned: number;
+  spent: number;
+  closing: number;
+  held: number;
+  rows: WalletRow[];
+  now: WalletBalance;
+}
+
 export interface CashSummaryClaim {
   id: number;
   claim_date: string;
+  /** What comes off this hand-over: the bill less what their wallet paid. */
   amount: number;
+  /** The whole bill. */
+  claim_amount?: number;
+  wallet_amount?: number;
   status: 'pending' | 'approved';
   category: string | null;
   job_id?: number | null;
@@ -867,6 +911,8 @@ export interface CashSummary {
   /** Cash the office gave them: added to their balance, their expenses (claims and what the office entered) come off it. Below zero, the office owes them. */
   advances?: number;
   advance_rows?: CashAdvanceRow[];
+  /** Their office wallet that day, for information. Null when they never had one. */
+  wallet?: WalletDay | null;
   expected_in_hand: number;
   pending_dates: string[];
   payments: {
