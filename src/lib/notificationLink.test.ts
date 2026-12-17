@@ -18,6 +18,7 @@ describe('notificationPath', () => {
     expect(notificationPath(note('job_unassigned', { job_id: 99 }), tech)).toBe('/tech/jobs');
     expect(notificationPath(note('parts_allocated', { item_id: 3 }), tech)).toBe('/tech/parts');
     expect(notificationPath(note('auto_punch_out'), tech)).toBe('/tech/me');
+    expect(notificationPath(note('wallet_updated', { wallet_entry_id: 4 }), tech)).toBe('/tech/cash');
   });
 
   it('stays put when there is nowhere to go', () => {
