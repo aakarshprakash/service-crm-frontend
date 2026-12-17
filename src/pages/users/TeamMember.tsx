@@ -431,7 +431,7 @@ function PayTab({ u }: { u: StaffUser }) {
   const p = q.data?.profile;
   return (
     <QueryState loading={q.isLoading} error={q.error} onRetry={q.refetch}>
-      <Card title="Employment & salary" actions={<Link to="/hr/employees" className="text-sm text-brand-700 hover:underline">Edit in Workforce → Employees</Link>}>
+      <Card title="Employment & salary" actions={<Link to={`/hr/employees/${u.id}`} className="text-sm text-brand-700 hover:underline">Open employee page</Link>}>
         {!p ? (
           <EmptyState title="No salary set" message="Without a monthly salary they are left out of payroll. Add it in Workforce → Employees." />
         ) : (

@@ -173,6 +173,21 @@ export async function imageObjectUrl(path: string): Promise<string> {
   return URL.createObjectURL(await res.blob());
 }
 
+/** Opens a private PDF or photo in a new tab. The tab is opened at the click: one opened later is blocked. */
+export async function openFile(path: string): Promise<void> {
+  const tab = window.open('', '_blank');
+  try {
+    const res = await fetch(BASE + path, { headers: authHeaders({ Accept: '*/*', 'X-Requested-With': 'XMLHttpRequest' }) });
+    if (!res.ok) throw new ApiError(res.status, 'Could not open the file.');
+    const url = URL.createObjectURL(await res.blob());
+    if (tab) tab.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (e) {
+    tab?.close();
+    throw e;
+  }
+}
+
 /** Download a binary (PDF / XLSX) as the authenticated user. */
 export async function download(path: string, fallbackName: string): Promise<{ queued?: boolean; message?: string }> {
   const res = await fetch(BASE + path, { headers: authHeaders({ Accept: '*/*', 'X-Requested-With': 'XMLHttpRequest' }) });

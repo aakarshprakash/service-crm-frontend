@@ -226,6 +226,8 @@ function useNav(): NavSection[] {
             { to: '/hr/leave', label: t('nav.leave'), show: can('leave.approve'), code: 'H4', tone: 'people' },
             { to: '/hr/employees', label: t('nav.employees'), show: can('payroll.manage'), code: 'H5', tone: 'people' },
             { to: '/hr/payroll', label: t('nav.payroll'), show: can('payroll.manage'), code: 'H6', tone: 'people' },
+            { to: '/hr/salary-advances', label: t('nav.salaryAdvances'), show: can('payroll.manage'), code: 'H7', tone: 'people' },
+            { to: '/hr/salary-components', label: t('nav.salaryComponents'), show: can('payroll.manage'), code: 'H8', tone: 'people' },
           ],
         },
         { to: '/team', code: 'U', label: t('nav.team'), icon: icon(ShieldCheck), show: can('users.view') },

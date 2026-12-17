@@ -657,11 +657,28 @@ export interface AttendanceSummary {
   extra_minutes?: number;
 }
 
+export type SalaryCalc = 'fixed' | 'percent_basic' | 'percent_gross';
+
 export interface SalaryComponent {
   name: string;
   type: 'earning' | 'deduction';
   amount: number;
+  /** Absent on salaries saved before percentages existed. */
+  calc?: SalaryCalc;
+  percent?: number | null;
 }
+
+export interface SalaryComponentMaster {
+  id: number;
+  name: string;
+  type: 'earning' | 'deduction';
+  calc: SalaryCalc;
+  amount: number;
+  percent: number;
+  is_active: boolean;
+}
+
+export type EmployeeStage = 'onboarding' | 'active' | 'notice' | 'exited';
 
 export interface EmployeeProfile {
   id: number;
@@ -680,6 +697,85 @@ export interface EmployeeProfile {
   ifsc: string | null;
   pan: string | null;
   uan: string | null;
+  stage: EmployeeStage;
+  /** Null when only the gross was entered (before basic pay was kept apart). */
+  basic_salary: number | null;
+  employment_type: string | null;
+  probation_ends_on: string | null;
+  date_of_birth: string | null;
+  personal_email: string | null;
+  address: string | null;
+  blood_group: string | null;
+  emergency_name: string | null;
+  emergency_relation: string | null;
+  emergency_phone: string | null;
+  esi_no: string | null;
+  resigned_on: string | null;
+  exit_type: string | null;
+  exit_reason: string | null;
+  shift?: Named | null;
+}
+
+export interface ChecklistItem {
+  key: string;
+  label: string;
+  done: boolean;
+  /** Ticked by itself from the records. */
+  auto: boolean;
+  manual: boolean;
+  detail: string | null;
+  at: string | null;
+  by: string | null;
+  /** Must be settled before an exit is completed. */
+  blocks: boolean;
+}
+
+export interface EmployeeDocument {
+  id: number;
+  type: string;
+  type_label: string;
+  title: string | null;
+  expires_on: string | null;
+  filename: string;
+  mime: string | null;
+  size: number;
+  created_at: string;
+  uploader?: Named | null;
+}
+
+export interface SalaryAdvance {
+  id: number;
+  user_id: number;
+  requested_amount: number;
+  amount: number;
+  outstanding: number;
+  recovered: number;
+  reason: string | null;
+  status: 'requested' | 'approved' | 'rejected' | 'cancelled' | 'paid' | 'closed';
+  months: number;
+  monthly_amount: number;
+  recover_from: string | null;
+  decision_note: string | null;
+  paid_on: string | null;
+  payment_method: string | null;
+  created_at: string;
+  user?: Named & { role?: Role };
+  decider?: Named | null;
+  monthly_salary?: number;
+  recoveries?: { id: number; amount: number; recovered_on: string | null; month: string | null; payroll_run_id: number | null; draft: boolean }[];
+}
+
+export interface EmployeeDetail {
+  user: { id: number; name: string; email: string | null; phone: string | null; role: Role; status: string; branch: string | null; last_login_at: string | null };
+  profile: EmployeeProfile;
+  checklist: ChecklistItem[];
+  balances: LeaveBalance[];
+  revisions: { id: number; effective_from: string; basic_salary: number | null; monthly_salary: number; reason: string | null; applied: boolean; creator?: Named | null }[];
+  documents: EmployeeDocument[];
+  document_types: Record<string, string>;
+  advances: SalaryAdvance[];
+  payslips: Payslip[];
+  assets: { id: number; asset_code: string; name: string; serial_no: string | null }[];
 }
 
 export interface Payslip {
@@ -703,6 +799,15 @@ export interface Payslip {
   other_deduction: number;
   net_pay: number;
   note: string | null;
+  adjustments?: { name: string; type: 'earning' | 'deduction'; amount: number }[] | null;
+  advance_recovery?: number;
+  advance_outstanding?: number;
+  advance_manual?: boolean;
+  lop_manual?: boolean;
+  employee_code?: string | null;
+  designation?: string | null;
+  no_bank?: boolean;
+  last_salary?: boolean;
   user?: Named & { role?: Role; branch?: Named | null };
   run?: { id: number; month: string; status: string; paid_at: string | null };
 }
@@ -721,6 +826,8 @@ export interface PayrollRun {
   payslips_count?: number;
   creator?: Named | null;
   payslips?: Payslip[];
+  /** On a draft: who worked that month but isn't on it, and why. */
+  missing?: { user_id: number; name: string; reason: 'no_salary' | 'left_out' | 'new' }[];
 }
 
 export type AssetStatus = 'available' | 'assigned' | 'under_repair' | 'lost' | 'retired';

@@ -266,11 +266,30 @@ const guides: (Guide & { pattern: string; roles?: Role[] })[] = [
     id: 'hr-employees',
     pattern: '/hr/employees',
     title: 'Employees & salary',
-    intro: 'The details payroll needs: monthly salary, salary components, joining date and weekly off.',
+    intro: 'Everyone by stage: onboarding, active, on notice, left. Click a person for their details, salary, documents and advances.',
     points: [
-      'Monthly gross is the full-month pay before deductions. Components (HRA, PF, professional tax…) only change how the payslip is itemised.',
+      'Salary is basic pay plus allowances. A change starts from the month you choose, so earlier payslips stay right.',
+      'The joining and leaving checklists tick most items by themselves: papers uploaded, assets returned, cash settled.',
       'Staff without a salary are left out of payroll.',
     ],
+  },
+  {
+    id: 'hr-salary-advances',
+    pattern: '/hr/salary-advances',
+    title: 'Salary advances',
+    intro: 'Salary given before payday: approve a request, record the payment, and payroll takes it back.',
+    points: [
+      'Staff ask for an advance in the app or under My HR. Nobody but an admin can decide their own.',
+      'It is booked as an expense when paid, and the salary it comes off is booked that much lower.',
+      'It has nothing to do with a technician’s cash hand-over.',
+    ],
+  },
+  {
+    id: 'hr-salary-components',
+    pattern: '/hr/salary-components',
+    title: 'Salary components',
+    intro: 'The allowances and deductions you pick from when setting a salary.',
+    points: ['A component can be a fixed amount or a percentage. Changing it here leaves salaries already set as they are.'],
   },
   {
     id: 'hr-payroll',
@@ -278,6 +297,8 @@ const guides: (Guide & { pattern: string; roles?: Role[] })[] = [
     title: 'Payroll',
     intro: 'Run payroll once a month is over: draft → finalize → mark as paid.',
     points: [
+      'Open a payslip to add a bonus, overtime or a fine, change the days without pay, or take back more or less of an advance.',
+      'Recalculate after correcting attendance or a salary: what you typed on the payslips stays.',
       'Loss of pay = gross ÷ days in the month × (absent days + unpaid leave). Weekly offs, holidays and paid leave are paid.',
       'Marking a payroll paid records each salary as an expense, so it shows in Accounts.',
     ],
