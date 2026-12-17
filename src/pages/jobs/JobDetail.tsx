@@ -570,12 +570,31 @@ function PreInvoiceCard({ job }: { job: Job }) {
 function ChargesCard({ job, canBill }: { job: Job; canBill: boolean }) {
   const invoices = (job.invoices ?? []).filter((i) => !i.is_prebill);
   const owed = invoices.reduce((sum, i) => sum + i.balance_amount, 0);
+  const [saving, setSaving] = useState(false);
   return (
     <Card title={invoices.length > 1 ? `Charges & invoices (${invoices.length})` : 'Charges & invoice'} actions={invoices.length === 1 && <StatusBadge status={invoices[0].payment_status} />}>
       {invoices.length > 1 && (
         <div className="mb-4 space-y-2 text-sm">
           <Row k="All invoices" v={money(invoices.reduce((sum, i) => sum + i.total_amount, 0))} />
           <Row k="Still to collect" v={money(owed)} strong />
+          {invoices.filter((i) => i.total_amount > 0).length > 1 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              icon={<Download className="h-4 w-4" />}
+              loading={saving}
+              title="One file: a page that adds up all the bills, then each invoice"
+              onClick={() => {
+                setSaving(true);
+                download(`/jobs/${job.id}/invoices/pdf`, `Invoices-${job.crm_call_id}.pdf`)
+                  .catch((e) => toast.error(e.message))
+                  .finally(() => setSaving(false));
+              }}
+            >
+              All invoices in one PDF
+            </Button>
+          )}
         </div>
       )}
       {invoices.length ? (

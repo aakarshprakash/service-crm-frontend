@@ -245,6 +245,11 @@ function RequestDetail({ base }: { base: string }) {
             </Card>
           )}
           {j.invoices?.map((i) => <InvoiceCard key={i.id} invoice={i} />)}
+          {(j.invoices?.length ?? 0) > 1 && (
+            <Button variant="secondary" className="w-full" icon={<Download className="h-4 w-4" />} onClick={() => download(`/customer/jobs/${j.id}/invoices/pdf`, 'Invoices.pdf').catch((e) => toast.error(e.message))}>
+              All invoices in one PDF
+            </Button>
+          )}
           {j.status === 'completed' && <ReviewCard jobId={j.id} review={j.review} />}
           <Card title="Updates">
             <ol className="space-y-3 border-l border-slate-200 pl-4 text-sm">
