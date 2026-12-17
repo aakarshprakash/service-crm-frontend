@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { ShieldCheck } from 'lucide-react';
@@ -17,18 +17,28 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [needsCode, setNeedsCode] = useState(false);
+  /** Where the code comes from, once the password was right. */
+  const [step, setStep] = useState<{ method: 'app' | 'email'; sent_to?: string | null } | null>(null);
+  const needsCode = !!step;
+  const [wait, setWait] = useState(0);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (wait <= 0) return;
+    const id = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(id);
+  }, [wait]);
+
+  const signIn = async (withCode?: string) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.post<Envelope<{ user?: AuthUser; two_factor?: boolean; token?: string }>>('/auth/login', { email, password, code: needsCode ? code : undefined });
+      const res = await api.post<Envelope<{ user?: AuthUser; two_factor?: boolean; method?: 'app' | 'email'; sent_to?: string | null; token?: string }>>('/auth/login', { email, password, code: withCode });
       if (res.data.two_factor) {
-        setNeedsCode(true);
+        setStep({ method: res.data.method ?? 'app', sent_to: res.data.sent_to });
+        setCode('');
+        if (res.data.method === 'email') setWait(30);
         return;
       }
       const user = res.data.user!;
@@ -42,10 +52,15 @@ export default function Login() {
     }
   };
 
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    signIn(needsCode ? code : undefined);
+  };
+
   return (
     <AuthLayout
       title={needsCode ? t('auth.login.twoFactorTitle') : t('auth.login.title')}
-      subtitle={needsCode ? t('auth.login.twoFactorSubtitle') : t('auth.login.subtitle')}
+      subtitle={step?.method === 'email' ? t('auth.login.emailCodeSubtitle', { email: step.sent_to }) : needsCode ? t('auth.login.twoFactorSubtitle') : t('auth.login.subtitle')}
     >
       <form onSubmit={submit} className="space-y-5" noValidate>
         {error && !error.field('email') && !error.field('code') && (
@@ -90,11 +105,16 @@ export default function Login() {
             </div>
           </Field>
         )}
-        <Button type="submit" className="w-full" size="lg" loading={loading}>
+        <Button type="submit" className="w-full" size="lg" loading={loading} disabled={needsCode && code.length !== 6}>
           {needsCode ? t('auth.login.verify') : t('auth.login.submit')}
         </Button>
+        {step?.method === 'email' && (
+          <button type="button" disabled={wait > 0 || loading} className="w-full text-center text-sm font-medium text-brand-600 hover:underline disabled:text-slate-400 disabled:no-underline" onClick={() => signIn()}>
+            {wait > 0 ? t('auth.login.resendIn', { seconds: wait }) : t('auth.login.resend')}
+          </button>
+        )}
         {needsCode && (
-          <button type="button" className="w-full text-center text-sm text-slate-500 hover:text-slate-700" onClick={() => { setNeedsCode(false); setCode(''); }}>
+          <button type="button" className="w-full text-center text-sm text-slate-500 hover:text-slate-700" onClick={() => { setStep(null); setCode(''); setError(null); }}>
             {t('auth.login.otherAccount')}
           </button>
         )}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowDown, ArrowUp, Building2, Camera, Copy, CreditCard, Database, Eye, FileText, GraduationCap, Hash, History, Mail, MapPin, MessageSquareText, Pencil, Plus, ReceiptText, Send, ShieldAlert, SlidersHorizontal, Smartphone, Trash2, Upload, Wallet, Wrench,
+  ArrowDown, ArrowUp, Building2, Camera, Copy, CreditCard, Database, Eye, FileText, GraduationCap, Hash, History, Mail, MapPin, MessageSquareText, Pencil, Plus, ReceiptText, Send, ShieldAlert, ShieldCheck, SlidersHorizontal, Smartphone, Trash2, Upload, Wallet, Wrench,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { GSTIN_PATTERN, PAN_PATTERN } from '@/lib/india';
@@ -63,6 +63,7 @@ interface SettingsData {
       blink_unassigned?: boolean; pre_invoice?: boolean; prefill_parts?: boolean;
     };
     tech_app?: { show_leave?: boolean; gst_bills?: boolean };
+    security?: { two_factor?: boolean };
   };
   plan: { name: string; price: number; billing_cycle: string; max_users: number; max_technicians: number } | null;
   /** What each running counter gives next. */
@@ -1007,6 +1008,15 @@ function Preferences({ data }: { data: SettingsData }) {
         <SettingRow title="WhatsApp updates" desc="The same updates on WhatsApp, with invoice and payment links." checked={s.notifications.whatsapp} onChange={(v) => setS({ ...s, notifications: { ...s.notifications, whatsapp: v } })} disabled={!data.features.whatsapp} note={!data.features.whatsapp ? notInPlan : undefined} />
         <SettingRow title="Customer portal" desc="Customers log in with their phone number to book service, track jobs and download invoices." checked={s.customer_portal} onChange={(v) => setS({ ...s, customer_portal: v })} disabled={!data.features.customer_portal} note={!data.features.customer_portal ? notInPlan : undefined} />
         <SettingRow title="Phone alerts for technicians" desc="Technicians get a notification for new, changed and upcoming jobs." checked={s.notifications.push} onChange={(v) => setS({ ...s, notifications: { ...s.notifications, push: v } })} />
+      </SettingGroup>
+
+      <SettingGroup icon={<ShieldCheck className="h-4 w-4" />} title="Sign-in security" desc="An extra check after the password, for people who sign in to your company.">
+        <SettingRow
+          title="Two-step sign-in"
+          desc="Each person can turn it on in My profile, and is then asked for a 6-digit code after their password: by email or from an authenticator app. Off: nobody is asked for a code, even people who set it up."
+          checked={s.security?.two_factor ?? true}
+          onChange={(v) => setS({ ...s, security: { ...s.security, two_factor: v } })}
+        />
       </SettingGroup>
 
       <SettingGroup icon={<Wallet className="h-4 w-4" />} title="Payments & cash" desc="Technicians always collect cash, UPI, cheque or bank transfer at the visit.">

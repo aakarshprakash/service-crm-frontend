@@ -35,6 +35,7 @@ interface Access {
   password_changed_at: string | null;
   must_change_password: boolean;
   two_factor_enabled: boolean;
+  two_factor_method?: 'app' | 'email' | null;
 }
 
 const APP_LABEL: Record<Session['app'], string> = { web: 'Web app', technician: 'Technician app', manager: 'Manager app' };
@@ -204,10 +205,11 @@ function Overview({ u, stats }: { u: StaffUser; stats: MemberStats | null }) {
 
 function AccessTab({ u, self }: { u: StaffUser; self: boolean }) {
   const q = useQuery({ queryKey: ['user-access', u.id], queryFn: () => api.get<Envelope<Access>>(`/users/${u.id}/sessions`).then((r) => r.data) });
-  const [confirm, setConfirm] = useState<'signout' | null>(null);
+  const [confirm, setConfirm] = useState<'signout' | 'twofactor' | null>(null);
   const [revoking, setRevoking] = useState<Session | null>(null);
   const done = { invalidate: [['user-access', u.id]], onSuccess: () => setConfirm(null) };
   const signOut = useApiMutation(() => api.post(`/users/${u.id}/sign-out`), done);
+  const resetCode = useApiMutation(() => api.delete(`/users/${u.id}/two-factor`), done);
   const revoke = useApiMutation((s: Session) => api.delete(`/users/${u.id}/sessions/${s.id}`), { invalidate: [['user-access', u.id]], onSuccess: () => setRevoking(null) });
   const a = q.data;
 
@@ -274,13 +276,18 @@ function AccessTab({ u, self }: { u: StaffUser; self: boolean }) {
                 items={[
                   ['Password last changed', a.password_changed_at ? dateTime(a.password_changed_at) : 'Not recorded'],
                   ['Temporary password', a.must_change_password ? <Badge tone="amber">Must change at next sign-in</Badge> : 'No'],
-                  ['Two-factor authentication', a.two_factor_enabled ? <Badge tone="green">On</Badge> : 'Off'],
+                  ['Two-step sign-in', a.two_factor_enabled ? <Badge tone="green">On, {a.two_factor_method === 'email' ? 'by email' : 'authenticator app'}</Badge> : 'Off'],
                   ['Phones registered for push', String(a.push_devices.length)],
                 ]}
               />
               {!self ? (
                 <div className="mt-4">
                   <PasswordActions user={u} />
+                  {a.two_factor_enabled && (
+                    <Hint text="For someone who lost the phone or mailbox their codes go to. They sign in with only their password, and can set it up again in My profile.">
+                      <Button size="sm" variant="secondary" className="mt-3" onClick={() => setConfirm('twofactor')}>Turn off two-step sign-in</Button>
+                    </Hint>
+                  )}
                 </div>
               ) : (
                 <p className="mt-4 text-sm text-slate-500">
@@ -299,6 +306,16 @@ function AccessTab({ u, self }: { u: StaffUser; self: boolean }) {
             confirmLabel="Sign out everywhere"
             loading={signOut.isPending}
             onConfirm={() => signOut.mutate(undefined)}
+          />
+          <ConfirmDialog
+            open={confirm === 'twofactor'}
+            onClose={() => setConfirm(null)}
+            tone="danger"
+            title={`Turn off two-step sign-in for ${u.name}?`}
+            message="Make sure it is really them asking. They will sign in with only their password until they turn it on again."
+            confirmLabel="Turn off"
+            loading={resetCode.isPending}
+            onConfirm={() => resetCode.mutate(undefined)}
           />
           <ConfirmDialog
             open={!!revoking}
