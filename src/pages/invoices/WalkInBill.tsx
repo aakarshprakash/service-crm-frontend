@@ -303,7 +303,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
           description={
             invoice.items?.length || !invoice.job_id
               ? "Change the date, the lines, the discount or the note. The number stays the same. Parts from stock go back and are taken out again as edited."
-              : "This bill was made from the technician’s visits. Once saved it becomes the office’s bill with these lines: a later visit can’t add charges to it."
+              : "This bill was made from the technician’s visits. Once saved it becomes the office’s bill with these lines: charges on a later visit go on a new invoice."
           }
         />
       ) : !job && (

@@ -7,7 +7,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useLookups } from '@/lib/hooks';
 import { date, dateTime, duration, label, money, qty } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { Estimate, Job, Visit } from '@/lib/types';
+import type { Estimate, Invoice, Job, Visit } from '@/lib/types';
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, QueryState, Textarea, toast } from '@/components/ui';
 import { MethodLabel, PriorityBadge, StatusBadge, Stars, WarrantyBadge, isFeedbackCollected } from '@/components/domain';
 import { CustomerLocationCard } from '@/components/CustomerLocation';
@@ -522,48 +522,66 @@ function EstimatesCard({ job, canCreate }: { job: Job; canCreate: boolean }) {
 
 /** Money first: what's still owed is the line people look for. */
 function ChargesCard({ job, canBill }: { job: Job; canBill: boolean }) {
-  const inv = job.invoice;
-  // The office can bill a job in any status, cancelled too (e.g. a site inspection that went no further). One bill per job.
-  const billable = canBill && !inv;
+  const invoices = job.invoices ?? [];
+  const owed = invoices.reduce((sum, i) => sum + i.balance_amount, 0);
   return (
-    <Card title="Charges & invoice" actions={inv && <StatusBadge status={inv.payment_status} />}>
-      {inv ? (
-        <div className="space-y-2 text-sm">
-          <div className={cn('mb-3 rounded-lg px-3 py-2.5', inv.balance_amount > 0 ? 'bg-red-50' : 'bg-emerald-50')}>
-            <p className={cn('text-xs font-medium', inv.balance_amount > 0 ? 'text-red-700' : 'text-emerald-700')}>{inv.balance_amount > 0 ? 'Still to collect' : 'Fully paid'}</p>
-            <p className={cn('text-xl font-semibold tabular-nums', inv.balance_amount > 0 ? 'text-red-800' : 'text-emerald-800')}>{money(inv.balance_amount > 0 ? inv.balance_amount : inv.paid_amount)}</p>
-          </div>
-          <Row k="Service charge" v={money(inv.total_service_charge)} />
-          <Row k="Spare charge" v={money(inv.total_spare_charge)} />
-          {inv.discount_amount > 0 && <Row k="Discount" v={`− ${money(inv.discount_amount)}`} />}
-          {inv.is_gst && (
-            <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
-              <Row k="Taxable value" v={money(inv.taxable_amount ?? 0)} />
-              {(inv.igst_amount ?? 0) > 0 ? (
-                <Row k="IGST" v={money(inv.igst_amount ?? 0)} />
-              ) : (
-                <>
-                  <Row k="CGST" v={money(inv.cgst_amount ?? 0)} />
-                  <Row k="SGST" v={money(inv.sgst_amount ?? 0)} />
-                </>
-              )}
-            </div>
-          )}
-          <Row k={inv.is_gst ? 'Total (incl. GST)' : 'Total'} v={money(inv.total_amount)} strong />
-          <Row k="Paid" v={money(inv.paid_amount)} />
-          <Link to={`/invoices/${inv.id}`} className="mt-1 flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
-            <FileText className="h-4 w-4" /> Open invoice {inv.invoice_number}
-          </Link>
+    <Card title={invoices.length > 1 ? `Charges & invoices (${invoices.length})` : 'Charges & invoice'} actions={invoices.length === 1 && <StatusBadge status={invoices[0].payment_status} />}>
+      {invoices.length > 1 && (
+        <div className="mb-4 space-y-2 text-sm">
+          <Row k="All invoices" v={money(invoices.reduce((sum, i) => sum + i.total_amount, 0))} />
+          <Row k="Still to collect" v={money(owed)} strong />
+        </div>
+      )}
+      {invoices.length ? (
+        <div className="space-y-5">
+          {invoices.map((i) => <InvoiceCharges key={i.id} inv={i} titled={invoices.length > 1} />)}
         </div>
       ) : (
-        <>
-          <p className="text-sm text-slate-500">
-            {isClosed(job) ? 'No charges were billed for this job.' : 'No charges yet. An invoice is made automatically when a visit is closed with charges.'}
-          </p>
-          {billable && <AddInvoice job={job} />}
-        </>
+        <p className="text-sm text-slate-500">
+          {isClosed(job) ? 'No charges were billed for this job.' : 'No charges yet. An invoice is made automatically when a visit is closed with charges.'}
+        </p>
       )}
+      {/* The office can bill a job in any status, cancelled too (e.g. a site inspection that went no further). */}
+      {canBill && <AddInvoice job={job} />}
     </Card>
+  );
+}
+
+function InvoiceCharges({ inv, titled }: { inv: Invoice; titled: boolean }) {
+  return (
+    <div className="space-y-2 text-sm">
+      {titled && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-semibold text-slate-900">{inv.invoice_number}{inv.generated_at && <span className="ml-2 text-xs font-normal text-slate-500">{date(inv.generated_at)}</span>}</p>
+          <StatusBadge status={inv.payment_status} />
+        </div>
+      )}
+      <div className={cn('mb-3 rounded-lg px-3 py-2.5', inv.balance_amount > 0 ? 'bg-red-50' : 'bg-emerald-50')}>
+        <p className={cn('text-xs font-medium', inv.balance_amount > 0 ? 'text-red-700' : 'text-emerald-700')}>{inv.balance_amount > 0 ? 'Still to collect' : 'Fully paid'}</p>
+        <p className={cn('text-xl font-semibold tabular-nums', inv.balance_amount > 0 ? 'text-red-800' : 'text-emerald-800')}>{money(inv.balance_amount > 0 ? inv.balance_amount : inv.paid_amount)}</p>
+      </div>
+      <Row k="Service charge" v={money(inv.total_service_charge)} />
+      <Row k="Spare charge" v={money(inv.total_spare_charge)} />
+      {inv.discount_amount > 0 && <Row k="Discount" v={`− ${money(inv.discount_amount)}`} />}
+      {inv.is_gst && (
+        <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
+          <Row k="Taxable value" v={money(inv.taxable_amount ?? 0)} />
+          {(inv.igst_amount ?? 0) > 0 ? (
+            <Row k="IGST" v={money(inv.igst_amount ?? 0)} />
+          ) : (
+            <>
+              <Row k="CGST" v={money(inv.cgst_amount ?? 0)} />
+              <Row k="SGST" v={money(inv.sgst_amount ?? 0)} />
+            </>
+          )}
+        </div>
+      )}
+      <Row k={inv.is_gst ? 'Total (incl. GST)' : 'Total'} v={money(inv.total_amount)} strong />
+      <Row k="Paid" v={money(inv.paid_amount)} />
+      <Link to={`/invoices/${inv.id}`} className="mt-1 flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
+        <FileText className="h-4 w-4" /> Open invoice {inv.invoice_number}
+      </Link>
+    </div>
   );
 }
 
@@ -571,16 +589,17 @@ function ChargesCard({ job, canBill }: { job: Job; canBill: boolean }) {
 function AddInvoice({ job }: { job: Job }) {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
+  const existing = job.invoices ?? [];
   const done = () => {
     setOpen(false);
     [['job', String(job.id)], ['jobs'], ['invoices']].forEach((queryKey) => qc.invalidateQueries({ queryKey }));
   };
   return (
     <>
-      <Button className="mt-4 w-full" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>
-        Add invoice
+      <Button className="mt-4 w-full" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)} variant={existing.length ? 'outline' : undefined}>
+        {existing.length ? 'Add another invoice' : 'Add invoice'}
       </Button>
-      <Modal open={open} onClose={() => setOpen(false)} size="2xl" title={`Invoice for job ${job.crm_call_id}`} description={`Billed to ${job.customer?.name ?? 'the job’s customer'}. Add the services and parts, then save.`}>
+      <Modal open={open} onClose={() => setOpen(false)} size="2xl" title={`Invoice for job ${job.crm_call_id}`} description={`Billed to ${job.customer?.name ?? 'the job’s customer'}. ${existing.length ? `This job already has ${existing.map((i) => `${i.invoice_number} (${money(i.total_amount)})`).join(', ')}. Add only what is not on ${existing.length > 1 ? 'those' : 'it'}.` : 'Add the services and parts, then save.'}`}>
         <Suspense fallback={<p className="py-10 text-center text-sm text-slate-500">Loading…</p>}>
           <WalkInBill job={job} onDone={done} />
         </Suspense>

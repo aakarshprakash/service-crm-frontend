@@ -25,8 +25,9 @@ export default function TechJobDetail() {
   const q = useQuery({ queryKey: ['tech-job', id], queryFn: () => api.get<Envelope<Job>>(`/jobs/${id}`).then((r) => r.data) });
   const job = q.data;
   const active = job?.visits?.find((v) => v.status === 'in_progress');
+  const unpaid = job?.invoices?.filter((i) => i.balance_amount > 0) ?? [];
   const [starting, setStarting] = useState(false);
-  const [collecting, setCollecting] = useState(false);
+  const [collecting, setCollecting] = useState<Invoice | null>(null);
   const [completed, setCompleted] = useState<{ invoice: Invoice | null; payment: Payment | null; status: string } | null>(null);
 
   return (
@@ -59,18 +60,18 @@ export default function TechJobDetail() {
                   </Hint>
                 </div>
               )}
-              {job.invoice && job.invoice.balance_amount > 0 && (
-                <Hint block text={t('job.collectHint')}>
-                  <Button variant="outline" className="w-full" icon={<HandCoins className="h-4 w-4" />} onClick={() => setCollecting(true)}>
-                    {t('job.collectBalance', { amount: money(job.invoice.balance_amount) })}
+              {unpaid.map((inv) => (
+                <Hint key={inv.id} block text={t('job.collectHint')}>
+                  <Button variant="outline" className="w-full" icon={<HandCoins className="h-4 w-4" />} onClick={() => setCollecting(inv)}>
+                    {t('job.collectBalance', { amount: money(inv.balance_amount) })}{unpaid.length > 1 && ` · ${inv.invoice_number}`}
                   </Button>
                 </Hint>
-              )}
+              ))}
             </>
           )}
 
           {starting && <StartServiceDialog job={job} onClose={() => setStarting(false)} />}
-          {collecting && job.invoice && <RecordPayment invoice={job.invoice} technician onClose={() => { setCollecting(false); q.refetch(); }} />}
+          {collecting && <RecordPayment invoice={collecting} technician onClose={() => { setCollecting(null); q.refetch(); }} />}
         </div>
       )}
     </QueryState>
@@ -669,7 +670,10 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
   const { data: lookups } = useLookups();
   const { data: staff } = useStaffOptions('technician');
   const usageTotal = (visit.inventory_usage ?? []).reduce((a, u) => a + u.total_price, 0);
-  const previousBalance = job.invoice?.balance_amount ?? 0;
+  const previousBalance = (job.invoices ?? []).reduce((sum, i) => sum + i.balance_amount, 0);
+  // The bill these charges can be added to. The office's own bill is never changed by a visit.
+  const visitsBill = job.invoice && !job.invoice.by_office ? job.invoice : null;
+  const [ownBill, setOwnBill] = useState(false);
   const [form, setForm] = useState({
     status: 'completed' as 'completed' | 'pending' | 'part_pending' | 'cancelled',
     action_taken_id: '',
@@ -719,6 +723,7 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
         service_summary: form.service_summary,
         customer_satisfaction_code: form.customer_satisfaction_code.trim() || null,
         assisted_staff_id: form.assisted_staff_id ? Number(form.assisted_staff_id) : null,
+        new_invoice: !cancelling && total > 0 && ownBill,
         labour_charge: cancelling ? 0 : toMinor(form.labour_charge),
         spare_charge: cancelling ? 0 : toMinor(form.spare_charge),
         payment_method: !cancelling && (total > 0 || collected > 0) ? form.payment_method : null,
@@ -799,6 +804,26 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
             <Input inputMode="decimal" value={form.spare_charge} onChange={(ev) => setForm({ ...form, spare_charge: ev.target.value.replace(/[^\d.]/g, ''), amount_collected: '' })} placeholder="0" />
           </Field>
         </div>
+        {total > 0 && visitsBill && (
+          <Field label={t('job.invoice')} hint={ownBill ? t('job.newInvoiceHint', { number: visitsBill.invoice_number }) : t('job.addToInvoiceHint', { number: visitsBill.invoice_number, amount: money(visitsBill.total_amount) })}>
+            <div className="grid grid-cols-2 gap-2">
+              {[false, true].map((own) => (
+                <button
+                  key={String(own)}
+                  type="button"
+                  aria-pressed={ownBill === own}
+                  onClick={() => setOwnBill(own)}
+                  className={cn('rounded-lg border py-2 text-sm font-medium', ownBill === own ? 'border-brand-600 bg-brand-50 text-brand-800 ring-1 ring-brand-600' : 'border-slate-200 text-slate-600')}
+                >
+                  {own ? t('job.newInvoice') : t('job.addToInvoice')}
+                </button>
+              ))}
+            </div>
+          </Field>
+        )}
+        {total > 0 && !visitsBill && !!job.invoices?.length && (
+          <p className="text-sm text-slate-600">{t('job.officeBilled', { numbers: job.invoices.map((i) => `${i.invoice_number} (${money(i.total_amount)})`).join(', ') })}</p>
+        )}
         <div className="rounded-lg bg-slate-50 p-3 text-sm">
           <div className="flex justify-between">
             <span>{t('job.thisVisit')}</span>

@@ -10,7 +10,7 @@ import { useDropApproval } from '@/pages/approvals/useApprovals';
 import { isClosedPart } from './JobPartsCard';
 import { date, dateParts, dateTime, daysFromToday, label, money, time } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { Job } from '@/lib/types';
+import type { Invoice, Job } from '@/lib/types';
 import { Avatar, Badge, Button } from '@/components/ui';
 import { Hint } from '@/components/tutorial';
 
@@ -129,10 +129,12 @@ function summarise(job: Job, manage: boolean, now: number): Summary {
 }
 
 function paymentLine(job: Job): ReactNode {
-  const inv = job.invoice;
-  if (!inv) return 'No charges were billed.';
-  if (inv.balance_amount > 0) return <><span className="font-semibold text-red-700">{money(inv.balance_amount)}</span> still to collect on invoice {inv.invoice_number}.</>;
-  return `Invoice ${inv.invoice_number} is fully paid.`;
+  const invoices = job.invoices ?? [];
+  if (!invoices.length) return 'No charges were billed.';
+  const unpaid = invoices.filter((i) => i.balance_amount > 0);
+  const numbers = (list: Invoice[]) => `${list.length > 1 ? 'invoices' : 'invoice'} ${list.map((i) => i.invoice_number).join(', ')}`;
+  if (unpaid.length) return <><span className="font-semibold text-red-700">{money(unpaid.reduce((sum, i) => sum + i.balance_amount, 0))}</span> still to collect on {numbers(unpaid)}.</>;
+  return invoices.length > 1 ? `All ${invoices.length} invoices are fully paid.` : `Invoice ${invoices[0].invoice_number} is fully paid.`;
 }
 
 /** The buttons for the current stage. The filled one is what most people will want to do. */
@@ -152,11 +154,12 @@ function StageActions({ job, manage, onOpen }: { job: Job; manage: boolean; onOp
   );
 
   if (stage === 'completed') {
-    return job.invoice ? (
-      <Link to={`/invoices/${job.invoice.id}`} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-        <FileText className="h-4 w-4" /> Open invoice
+    const invoices = job.invoices ?? [];
+    return invoices.map((i) => (
+      <Link key={i.id} to={`/invoices/${i.id}`} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+        <FileText className="h-4 w-4" /> Open invoice{invoices.length > 1 && ` ${i.invoice_number}`}
       </Link>
-    ) : null;
+    ));
   }
   if (stage === 'cancel_requested') {
     return can('jobs.approve_cancel') ? (

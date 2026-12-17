@@ -350,6 +350,8 @@ export interface Invoice {
   branch?: Named | null;
   payments?: Payment[];
   pay_link?: string;
+  /** On a job: made or edited by the office, so a visit's charges go on another bill. */
+  by_office?: boolean;
   upi?: { account_id: number; name: string; vpa: string; payee_name: string; amount: number; link: string } | null;
 }
 
@@ -441,7 +443,10 @@ export interface Job {
   parts_count?: number;
   parts_to_order_count?: number;
   parts_waiting_count?: number;
+  /** The bill the next visit's charges go on. */
   invoice?: Invoice | null;
+  /** Every bill: the one from its visits and any the office made. */
+  invoices?: Invoice[];
   review?: { rating: number; comment: string | null } | null;
   parent?: { id: number; crm_call_id: string; status: JobStatus } | null;
   follow_ups?: { id: number; crm_call_id: string; status: JobStatus; scheduled_at: string | null }[];
