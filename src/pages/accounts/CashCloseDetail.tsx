@@ -6,20 +6,21 @@ import { AlertTriangle, ArrowLeft, HandCoins, Landmark } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { fieldError, useApiMutation } from '@/lib/hooks';
 import { date, dateTime, money, toMajor, toMinor, today } from '@/lib/format';
-import type { CashClose, CashSummary } from '@/lib/types';
+import type { CashClose, CashSummary, WalletDay } from '@/lib/types';
 import { Button, Card, DataTable, Field, Input, Modal, PageHeader, QueryState, Select, Textarea } from '@/components/ui';
 import { MethodLabel, StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
 import { TakeCashDialog } from './DailyDesk';
 import { PayTechnicianDialog } from './PayTechnicianDialog';
 import { RevertButton, RevertHandoverDialog } from './RevertHandover';
+import { WalletDayCard } from './Wallet';
 
 /** The close, and whether it is the technician's latest (cash is taken in against the latest one). */
 type Close = CashClose & { is_latest?: boolean; latest_close_date?: string | null; latest_waiting?: boolean };
 
 export default function CashCloseDetail() {
   const { id } = useParams();
-  const q = useQuery({ queryKey: ['cash-close', id], queryFn: () => api.get<Envelope<{ close: Close; payments: CashSummary['payments'] }>>(`/accounts/cash-close/${id}`).then((r) => r.data) });
+  const q = useQuery({ queryKey: ['cash-close', id], queryFn: () => api.get<Envelope<{ close: Close; payments: CashSummary['payments']; wallet?: WalletDay | null }>>(`/accounts/cash-close/${id}`).then((r) => r.data) });
   const [dialog, setDialog] = useState<'take' | 'deposit' | 'revert' | 'pay' | null>(null);
   const { can } = useAuth();
   const navigate = useNavigate();
@@ -86,24 +87,27 @@ export default function CashCloseDetail() {
           )}
 
           <div className="grid gap-6 lg:grid-cols-3">
-            <Card title="Reconciliation">
-              <dl className="space-y-2 text-sm">
-                <Line k="Opening (carried forward)" v={c.opening_balance} />
-                <Line k="Cash collected" v={c.total_cash_collected} />
-                <Line k="Cheques collected" v={c.total_cheque_collected} />
-                {!!c.total_advances && <Line k="Paid by the office" v={c.total_advances} />}
-                {!!c.total_expenses && <Line k="Expenses" v={-c.total_expenses} />}
-                <Line k="Expected in hand" v={c.expected_in_hand} strong />
-                <Line k="Declared by technician" v={c.amount_confirmed} />
-                <Line k="Verified count" v={c.amount_verified} />
-                <Line k="Discrepancy" v={c.discrepancy_amount} red={c.discrepancy_amount !== 0} />
-                <Line k="Deposited" v={c.total_deposited} />
-                {c.closing_balance < 0 ? <Line k="Office owes them" v={-c.closing_balance} strong /> : <Line k="Carry forward" v={c.closing_balance} strong />}
-                <div className="border-t border-slate-100 pt-2 text-xs text-slate-500">UPI / bank received (no hand-over): {money(c.total_digital_collected)}</div>
-              </dl>
-              {c.discrepancy_remarks && <p className="mt-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Accountant: {c.discrepancy_remarks}</p>}
-              {c.verifier && <p className="mt-2 text-xs text-slate-500">Verified by {c.verifier.name} · {dateTime(c.verified_at)}</p>}
-            </Card>
+            <div className="space-y-6">
+              <Card title="Reconciliation">
+                <dl className="space-y-2 text-sm">
+                  <Line k="Opening (carried forward)" v={c.opening_balance} />
+                  <Line k="Cash collected" v={c.total_cash_collected} />
+                  <Line k="Cheques collected" v={c.total_cheque_collected} />
+                  {!!c.total_advances && <Line k="Paid by the office" v={c.total_advances} />}
+                  {!!c.total_expenses && <Line k="Expenses" v={-c.total_expenses} />}
+                  <Line k="Expected in hand" v={c.expected_in_hand} strong />
+                  <Line k="Declared by technician" v={c.amount_confirmed} />
+                  <Line k="Verified count" v={c.amount_verified} />
+                  <Line k="Discrepancy" v={c.discrepancy_amount} red={c.discrepancy_amount !== 0} />
+                  <Line k="Deposited" v={c.total_deposited} />
+                  {c.closing_balance < 0 ? <Line k="Office owes them" v={-c.closing_balance} strong /> : <Line k="Carry forward" v={c.closing_balance} strong />}
+                  <div className="border-t border-slate-100 pt-2 text-xs text-slate-500">UPI / bank received (no hand-over): {money(c.total_digital_collected)}</div>
+                </dl>
+                {c.discrepancy_remarks && <p className="mt-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Accountant: {c.discrepancy_remarks}</p>}
+                {c.verifier && <p className="mt-2 text-xs text-slate-500">Verified by {c.verifier.name} · {dateTime(c.verified_at)}</p>}
+              </Card>
+              <WalletDayCard wallet={q.data?.wallet} />
+            </div>
 
             <div className="space-y-6 lg:col-span-2">
               <Card title={`Collections (${q.data!.payments.length})`} padded={false}>

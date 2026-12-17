@@ -10,7 +10,9 @@ import { cn } from '@/lib/utils';
 import type { CashClose, CashSummary, ExpenseClaim } from '@/lib/types';
 import { Avatar, Button, Field, Input, Modal, Select, Textarea } from '@/components/ui';
 import { AddExpenseDialog, DecideDialog, RevertClaimDialog, type ClaimToDecide } from '@/pages/expenses/claimDialogs';
+import { WalletNote } from '@/pages/expenses/WalletNote';
 import { PAY_KEYS } from './PayTechnicianDialog';
+import { WalletDayCard } from './Wallet';
 import { CashSlip, OfficeChangeDialog, SettlementDetails, SettlementLayout, claimTotals, expenseLines, hasSettlementDetails, useFolds, waitingAmounts, type Decision, type OfficeChange } from './CashExpenses';
 
 const SHOWN = 3;
@@ -126,6 +128,7 @@ export function DailyDesk() {
                     </a>
                   )}
                 </p>
+                <WalletNote claim={c} />
               </div>
               <div className="flex shrink-0 gap-1">
                 <Button size="sm" variant="success" icon={<Check className="h-3.5 w-3.5" />} onClick={() => setDeciding({ claim: c, action: 'approve' })}>
@@ -254,7 +257,7 @@ export function TakeCashDialog({ close: given, later, onClose }: { close: CashCl
     {deciding && <DecideDialog claim={deciding.claim} action={deciding.action} onClose={() => setDeciding(null)} />}
     {revertingClaim && <RevertClaimDialog claim={revertingClaim} onClose={() => setRevertingClaim(null)} />}
     {adding && summary.data && (
-      <AddExpenseDialog technician={summary.data.technician} day={day} closeId={close.id} waiting={waitingAmounts(summary.data)} onClose={() => setAdding(false)} />
+      <AddExpenseDialog technician={summary.data.technician} day={day} closeId={close.id} waiting={waitingAmounts(summary.data)} wallet={summary.data.wallet?.now.available} onClose={() => setAdding(false)} />
     )}
     {changing && <OfficeChangeDialog change={changing} onClose={() => setChanging(null)} />}
     <Modal
@@ -302,6 +305,7 @@ export function TakeCashDialog({ close: given, later, onClose }: { close: CashCl
               </Button>
             )}
             {close.technician_remarks && <p className="text-sm text-slate-600">Technician’s note: “{close.technician_remarks}”</p>}
+            <WalletDayCard wallet={summary.data?.wallet} />
           </>
         }
         details={

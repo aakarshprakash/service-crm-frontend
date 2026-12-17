@@ -17,7 +17,7 @@ import { MethodLabel } from '@/components/domain';
 interface Overview {
   month: { income: number; gst: number; expense: number; net: number; income_by_source: { job: number; walk_in: number; other?: number }; expense_by_category: Record<string, number> };
   last_month: { income: number; gst: number; expense: number; net: number };
-  balances: { cash: number; bank: number; with_technicians: number };
+  balances: { cash: number; bank: number; with_technicians: number; in_wallets?: number };
   receivables: { total: number; customers: number; buckets: { d0_30: number; d31_60: number; d61_90: number; d90_plus: number } };
   pending_cash_closes: number;
   trend: { month: string; income: number; expense: number; net: number }[];
@@ -268,6 +268,7 @@ const PLACES = {
   cash: { label: 'Office cash', color: '#047857', to: '/accounts/register', note: 'Notes and coins at the office' },
   bank: { label: 'Bank & UPI', color: '#2563EB', to: '/accounts/ledger?account=bank', note: 'Bank account and UPI' },
   tech: { label: 'With technicians', color: '#B45309', to: '/accounts/cash-close?tab=in_hand', note: 'Collected on jobs, not handed over yet' },
+  wallet: { label: 'In office wallets', color: '#7C3AED', to: '/accounts/cash-close?tab=wallets', note: 'Given to technicians for expenses' },
 } as const;
 
 /**
@@ -279,6 +280,8 @@ function MoneyMap({ balances, owed, pending }: { balances: Overview['balances'];
     { key: 'cash' as const, value: balances.cash },
     { key: 'bank' as const, value: balances.bank },
     { key: 'tech' as const, value: balances.with_technicians },
+    // Only companies that use wallets see this one.
+    ...(balances.in_wallets ? [{ key: 'wallet' as const, value: balances.in_wallets }] : []),
   ];
   const yours = parts.reduce((a, p) => a + p.value, 0);
   const scale = parts.reduce((a, p) => a + Math.max(0, p.value), 0) + Math.max(0, owed.total);
@@ -301,7 +304,7 @@ function MoneyMap({ balances, owed, pending }: { balances: Overview['balances'];
         )}
       </div>
 
-      <div className="mt-5 flex h-4 w-full gap-[3px] overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`Office cash ${money(balances.cash)}, bank and UPI ${money(balances.bank)}, with technicians ${money(balances.with_technicians)}, customers owe ${money(owed.total)}`}>
+      <div className="mt-5 flex h-4 w-full gap-[3px] overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`Office cash ${money(balances.cash)}, bank and UPI ${money(balances.bank)}, with technicians ${money(balances.with_technicians)}, ${balances.in_wallets ? `in office wallets ${money(balances.in_wallets)}, ` : ''}customers owe ${money(owed.total)}`}>
         {parts.map((p) => width(p.value) > 0 && <span key={p.key} className="h-full first:rounded-l-full" style={{ width: `${width(p.value)}%`, background: PLACES[p.key].color }} />)}
         {width(owed.total) > 0 && (
           <span
@@ -311,7 +314,7 @@ function MoneyMap({ balances, owed, pending }: { balances: Overview['balances'];
         )}
       </div>
 
-      <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-4">
+      <dl className={cn('mt-5 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2', balances.in_wallets ? 'xl:grid-cols-5' : 'xl:grid-cols-4')}>
         {parts.map((p) => (
           <Link key={p.key} to={PLACES[p.key].to} className="group -m-2 rounded-lg p-2 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
             <dt className="flex items-center gap-2 text-sm text-slate-600">

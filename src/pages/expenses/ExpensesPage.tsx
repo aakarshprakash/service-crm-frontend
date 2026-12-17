@@ -8,6 +8,7 @@ import { Button, Card, ConfirmDialog, DataTable, EmptyState, Field, FilterBar, I
 import { MethodLabel } from '@/components/domain';
 import { HardDeleteButton } from '@/components/HardDelete';
 import { MoneyOutTabs } from '@/pages/accounts/accountsTabs';
+import { WALLET_KEYS } from '@/pages/accounts/Wallet';
 
 const METHODS: ExpenseMethod[] = ['cash', 'upi', 'cheque', 'bank_transfer'];
 
@@ -136,6 +137,9 @@ export default function ExpensesPage() {
 /** Everywhere an expense shows, including a technician's settlement popup and the office cash. */
 const EXPENSE_KEYS = [['expenses'], ['books'], ['cash-summary'], ['cash-overview'], ['cash-closes'], ['cash-close'], ['office-day-close']];
 
+/** Not a real category: it puts the money in a technician's office wallet. It is an expense only once they spend it. */
+const WALLET_ADVANCE = 'wallet';
+
 type EditableExpense = Omit<Expense, 'created_at'>;
 
 export function DeleteExpenseDialog({ expense, onClose }: { expense: EditableExpense; onClose: () => void }) {
@@ -156,6 +160,7 @@ export function DeleteExpenseDialog({ expense, onClose }: { expense: EditableExp
 export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: EditableExpense | null; onClose: () => void; defaultDate?: string }) {
   const { data: lookups } = useLookups();
   const { data: staff } = useStaffOptions();
+  const { data: techs } = useStaffOptions('technician');
   const [form, setForm] = useState({
     expense_date: expense?.expense_date ?? defaultDate ?? today(),
     expense_category_id: String(expense?.expense_category_id ?? ''),
@@ -179,8 +184,20 @@ export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: Edit
     branch_id: form.branch_id ? Number(form.branch_id) : null,
     user_id: form.user_id ? Number(form.user_id) : null,
   });
-  const m = useApiMutation(() => (expense ? api.patch(`/expenses/${expense.id}`, body()) : api.post('/expenses', body())), {
-    invalidate: EXPENSE_KEYS,
+  const toWallet = form.expense_category_id === WALLET_ADVANCE;
+  // Someone picked before switching to the wallet may not be a technician.
+  const technician = techs?.find((t) => String(t.id) === form.user_id);
+  const walletBody = () => ({
+    technician_id: technician?.id ?? null,
+    type: 'topup',
+    amount: toMinor(form.amount),
+    entry_date: form.expense_date,
+    method: form.payment_method,
+    reference_no: form.reference_no.trim() || null,
+    note: form.description.trim() || null,
+  });
+  const m = useApiMutation(() => (expense ? api.patch(`/expenses/${expense.id}`, body()) : toWallet ? api.post('/accounts/wallet', walletBody()) : api.post('/expenses', body())), {
+    invalidate: toWallet ? WALLET_KEYS : EXPENSE_KEYS,
     toastValidation: false,
     onSuccess: onClose,
   });
@@ -193,28 +210,29 @@ export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: Edit
     <Modal
       open
       onClose={onClose}
-      title={expense ? 'Edit expense' : 'Add expense'}
+      title={expense ? 'Edit expense' : toWallet ? 'Add wallet money' : 'Add expense'}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={m.isPending} onClick={() => m.mutate(undefined)}>
+          <Button loading={m.isPending} disabled={toWallet && (!technician || !form.amount)} onClick={() => m.mutate(undefined)}>
             Save
           </Button>
         </>
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Date" required error={e('expense_date')}>
+        <Field label="Date" required error={e('expense_date') ?? e('entry_date')}>
           <Input type="date" value={form.expense_date} max={today()} onChange={(ev) => set('expense_date', ev.target.value)} />
         </Field>
         <Field label="Amount" required error={e('amount')}>
           <Input inputMode="decimal" value={form.amount} onChange={(ev) => set('amount', ev.target.value.replace(/[^\d.]/g, ''))} />
         </Field>
-        <Field label="Category" required error={e('expense_category_id')} hint="Manage categories in Settings → Master data.">
+        <Field label="Category" required error={e('expense_category_id')} className={toWallet ? 'sm:col-span-2' : undefined} hint={toWallet ? 'Their expenses are paid from this first. It counts as an expense when they spend it, and is not part of what they hand over.' : 'Manage categories in Settings → Master data.'}>
           <Select value={form.expense_category_id} onChange={(ev) => set('expense_category_id', ev.target.value)}>
             <option value="">Select…</option>
+            {!expense && <option value={WALLET_ADVANCE}>Wallet advance (to a technician)</option>}
             {showOld && <option value={expense!.category!.id}>{expense!.category!.name}</option>}
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -223,7 +241,19 @@ export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: Edit
             ))}
           </Select>
         </Field>
-        <Field label="Paid by" required error={e('payment_method')}>
+        {toWallet && (
+          <Field label="Technician" required error={e('technician_id')}>
+            <Select value={technician ? form.user_id : ''} onChange={(ev) => set('user_id', ev.target.value)}>
+              <option value="">Select…</option>
+              {techs?.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field label="Paid by" required error={e('payment_method') ?? e('method')}>
           <Select value={form.payment_method} onChange={(ev) => set('payment_method', ev.target.value)}>
             <option value="cash">Cash</option>
             <option value="upi">UPI</option>
@@ -231,13 +261,15 @@ export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: Edit
             <option value="bank_transfer">Bank transfer</option>
           </Select>
         </Field>
-        <Field label="Paid to" error={e('paid_to')}>
-          <Input value={form.paid_to} maxLength={150} placeholder="e.g. HP petrol pump" onChange={(ev) => set('paid_to', ev.target.value)} />
-        </Field>
-        <Field label="Reference / bill no." error={e('reference_no')}>
+        {!toWallet && (
+          <Field label="Paid to" error={e('paid_to')}>
+            <Input value={form.paid_to} maxLength={150} placeholder="e.g. HP petrol pump" onChange={(ev) => set('paid_to', ev.target.value)} />
+          </Field>
+        )}
+        <Field label={toWallet ? 'Reference' : 'Reference / bill no.'} className={toWallet ? 'sm:col-span-2' : undefined} error={e('reference_no')}>
           <Input value={form.reference_no} maxLength={100} onChange={(ev) => set('reference_no', ev.target.value)} />
         </Field>
-        {(lookups?.branches.length ?? 0) > 1 && (
+        {!toWallet && (lookups?.branches.length ?? 0) > 1 && (
           <Field label="Branch" error={e('branch_id')}>
             <Select value={form.branch_id} onChange={(ev) => set('branch_id', ev.target.value)}>
               <option value="">—</option>
@@ -249,18 +281,20 @@ export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: Edit
             </Select>
           </Field>
         )}
-        <Field label="For staff member" error={e('user_id')} hint="For a technician, the amount is added to what they hand over.">
-          <Select value={form.user_id} onChange={(ev) => set('user_id', ev.target.value)}>
-            <option value="">—</option>
-            {staff?.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Description" className="sm:col-span-2" error={e('description')}>
-          <Textarea rows={2} value={form.description} maxLength={500} onChange={(ev) => set('description', ev.target.value)} />
+        {!toWallet && (
+          <Field label="For staff member" error={e('user_id')} hint="For a technician, the amount is taken off what they hand over.">
+            <Select value={form.user_id} onChange={(ev) => set('user_id', ev.target.value)}>
+              <option value="">—</option>
+              {staff?.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field label="Description" className="sm:col-span-2" error={e('description') ?? e('note')}>
+          <Textarea rows={2} value={form.description} maxLength={toWallet ? 300 : 500} onChange={(ev) => set('description', ev.target.value)} />
         </Field>
       </div>
     </Modal>

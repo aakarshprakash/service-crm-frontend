@@ -26,6 +26,8 @@ export function notificationPath(n: Pick<NotificationItem, 'type' | 'data'>, { r
   if (close) return can('cash.verify') ? `/accounts/cash-close/${close}` : null;
 
   switch (n.type) {
+    case 'wallet_updated':
+      return tech ? '/tech/cash' : null;
     case 'low_stock':
       return '/inventory?tab=stock&low_stock=1';
     case 'export_ready':
