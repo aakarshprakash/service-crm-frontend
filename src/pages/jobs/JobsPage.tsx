@@ -9,7 +9,7 @@ import { date, dateTime, label, time } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { unitLabel, type Job, type JobStatus } from '@/lib/types';
 import { Button, Card, Checkbox, DataTable, EmptyState, Field, Input, PageHeader, Pagination, SearchInput, Select, Tabs } from '@/components/ui';
-import { FeedbackBadge, JOB_STATUSES, PriorityBadge, StatusBadge, WarrantyBadge, ageBand, ageBands, type AgeBand } from '@/components/domain';
+import { FeedbackBadge, JOB_STATUSES, PriorityBadge, StatusBadge, UnassignedTag, WarrantyBadge, ageBand, ageBands, type AgeBand } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
 import { PART_ORDER, PartOrderBadge } from './JobPartsCard';
 
@@ -121,6 +121,7 @@ export default function JobsPage() {
     setFilter('page', null);
   };
   const bands = useMemo(() => ageBands(lookups?.job_age), [lookups?.job_age]);
+  const blink = lookups?.job_blink_unassigned ?? false;
   const [ageColours, setAgeColours] = useState(() => localStorage.getItem('jobs-age-colours') !== '0');
   const changeAgeColours = (on: boolean) => {
     setAgeColours(on);
@@ -363,6 +364,7 @@ export default function JobsPage() {
                         <PartOrderBadge job={j} className="ml-1" />
                       </p>
                       <WarrantyBadge unit={j.customer_product} className={cn('mt-1', columns.includes('product') && 'md:hidden')} />
+                      {needsTechnician(j) && <UnassignedTag blink={blink} className={cn('mt-1', columns.includes('tech') && 'md:hidden')} />}
                     </div>
                   ),
                 },
@@ -389,7 +391,7 @@ export default function JobsPage() {
                     </div>
                   ),
                 },
-                { key: 'tech', header: 'Technician', hideOnMobile: true, render: (j) => j.technician?.name ?? <span className="text-amber-700">Unassigned</span> },
+                { key: 'tech', header: 'Technician', hideOnMobile: true, render: (j) => j.technician?.name ?? (needsTechnician(j) ? <UnassignedTag blink={blink} /> : <span className="text-slate-400">—</span>) },
                 { key: 'scheduled', header: 'Scheduled', hideOnMobile: true, render: (j) => dateTime(j.scheduled_at) },
                 { key: 'priority', header: 'Priority', hideOnMobile: true, render: (j) => <PriorityBadge priority={j.priority} /> },
                 { key: 'location', header: 'Service location', hideOnMobile: true, render: (j) => j.service_location?.name ?? <span className="text-slate-400">—</span> },
@@ -410,7 +412,7 @@ export default function JobsPage() {
           </>
         )}
 
-        {view === 'board' && <Board jobs={list.data?.data ?? []} loading={list.isLoading} total={list.data?.meta.total ?? 0} bands={ageColours ? bands : []} />}
+        {view === 'board' && <Board jobs={list.data?.data ?? []} loading={list.isLoading} total={list.data?.meta.total ?? 0} bands={ageColours ? bands : []} blink={blink} />}
         {view === 'calendar' && <CalendarView filters={filters} />}
       </Card>
     </>
@@ -509,7 +511,10 @@ function StatusLabel({ s }: { s: JobStatus }) {
   return <>{labels[s]}</>;
 }
 
-function Board({ jobs, loading, total, bands }: { jobs: Job[]; loading: boolean; total: number; bands: AgeBand[] }) {
+/** Nobody is assigned and the job still has work to do. */
+const needsTechnician = (j: Job) => !j.technician && !['completed', 'cancelled'].includes(j.status);
+
+function Board({ jobs, loading, total, bands, blink }: { jobs: Job[]; loading: boolean; total: number; bands: AgeBand[]; blink: boolean }) {
   const columns: JobStatus[] = ['open', 'in_progress', 'pending', 'part_pending', 'cancel_requested', 'completed'];
   if (loading) return <div className="h-64 animate-pulse bg-slate-50" />;
   return (
@@ -534,7 +539,7 @@ function Board({ jobs, loading, total, bands }: { jobs: Job[]; loading: boolean;
                     <p className="mt-1.5 truncate text-sm text-slate-800">{j.customer?.name}</p>
                     <p className="truncate text-xs text-slate-500">{j.status === 'part_pending' && j.part_pending_note ? j.part_pending_note : j.complaint_type?.name ?? j.complaint_details ?? '—'}</p>
                     <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-                      <span>{j.technician?.name ?? 'Unassigned'}</span>
+                      {j.technician ? <span>{j.technician.name}</span> : needsTechnician(j) ? <UnassignedTag blink={blink} className="text-[11px]" /> : <span>—</span>}
                       <span>{j.scheduled_at ? dateTime(j.scheduled_at) : ''}</span>
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1 empty:hidden">

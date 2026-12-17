@@ -9,7 +9,7 @@ import { GSTIN_PATTERN, PAN_PATTERN } from '@/lib/india';
 import { api, ApiError, imageObjectUrl, type Envelope, type Paginated } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useListQuery, useLookups, useStaffOptions } from '@/lib/hooks';
-import { date, dateTime, label, money } from '@/lib/format';
+import { date, dateTime, label, money, toMajor, toMinor } from '@/lib/format';
 import { getPosition } from '@/lib/utils';
 import type { Named } from '@/lib/types';
 import { UpiQr, upiLink } from '@/components/upi';
@@ -60,6 +60,7 @@ interface SettingsData {
       require_signature: boolean; require_punch_in?: boolean; age_warning?: number; age_old?: number; age_critical?: number;
       resume_needs_approval?: boolean; auto_close_visits_at?: string | null; tech_hide_closed_after_days?: number;
       tech_keep_until_feedback?: boolean; manual_status?: boolean; approvals_alert?: boolean;
+      blink_unassigned?: boolean; pre_invoice?: boolean; prefill_parts?: boolean;
     };
     tech_app?: { show_leave?: boolean; gst_bills?: boolean };
   };
@@ -910,6 +911,12 @@ function Preferences({ data }: { data: SettingsData }) {
           onChange={(v) => setS({ ...s, auto_assign_on_duty_only: v })}
         />
         <SettingRow
+          title="Blink jobs without a technician"
+          desc="An open job nobody is assigned to blinks “No technician” in the Jobs list until someone is assigned."
+          checked={s.jobs?.blink_unassigned ?? true}
+          onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, blink_unassigned: v } })}
+        />
+        <SettingRow
           title="Sidebar alert for approvals"
           desc="Approvals in the sidebar glows red while more than 3 jobs are waiting for a decision. Off: only the number is shown."
           checked={s.jobs?.approvals_alert ?? true}
@@ -968,6 +975,18 @@ function Preferences({ data }: { data: SettingsData }) {
           desc="Shows leave balances and the Apply button on the app’s Me tab. Off hides them; leave can still be recorded from the web."
           checked={s.tech_app?.show_leave ?? false}
           onChange={(v) => setS({ ...s, tech_app: { ...s.tech_app, show_leave: v } })}
+        />
+        <SettingRow
+          title="Make the invoice before the visit"
+          desc="Adds “Make invoice before the visit” on an open job. The invoice is unpaid, and the technician’s bill starts with its charges and parts. They can change it, and the final bill keeps the same number."
+          checked={!!s.jobs?.pre_invoice}
+          onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, pre_invoice: v } })}
+        />
+        <SettingRow
+          title="Fill in parts that were ordered"
+          desc="Parts marked Arrived under “Parts ordered” on the job are already on the technician’s Spare parts page when the visit starts. The technician enters the price, since the order cost is not the selling price, and can add or remove parts."
+          checked={!!s.jobs?.prefill_parts}
+          onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, prefill_parts: v } })}
         />
         <SettingRow
           title="Technicians can make GST bills"
@@ -1236,6 +1255,7 @@ function HardDeleteSetting() {
 }
 
 const MASTER_TYPES = [
+  { key: 'bill-heads', label: 'Bill heads', hint: 'What you charge for on a visit, e.g. Service charge ₹800 or Site visit ₹300. Technicians pick one and the amount is filled in; they can change it or type another charge.' },
   { key: 'action-taken-options', label: 'Action taken', hint: 'Outcome options technicians pick when closing a visit.' },
   { key: 'complaint-types', label: 'Complaint types', hint: '' },
   { key: 'complaint-summaries', label: 'Complaint summaries', hint: 'Optional sub-types under a complaint type.' },
@@ -1253,7 +1273,7 @@ const MASTER_TYPES = [
   { key: 'holidays', label: 'Holidays', hint: 'Company holidays. They are paid days off and not counted against leave.' },
 ] as const;
 
-type MasterRow = Named & { start_time?: string; end_time?: string; grace_minutes?: number; is_active: boolean; model_name?: string; brand?: Named | null; category?: Named | null; complaint_type?: Named | null; complaint_type_id?: number | null; brand_id?: number | null; category_id?: number | null; contact?: string | null; phone?: string | null; code?: string | null; city?: string | null; address?: string | null; pincodes?: string | null; technicians?: Named[]; technicians_count?: number;
+type MasterRow = Named & { amount?: number; start_time?: string; end_time?: string; grace_minutes?: number; is_active: boolean; model_name?: string; brand?: Named | null; category?: Named | null; complaint_type?: Named | null; complaint_type_id?: number | null; brand_id?: number | null; category_id?: number | null; contact?: string | null; phone?: string | null; code?: string | null; city?: string | null; address?: string | null; pincodes?: string | null; technicians?: Named[]; technicians_count?: number;
   vpa?: string; payee_name?: string; is_default?: boolean; branch_id?: number | null; branch?: Named | null;
   annual_quota?: number; is_paid?: boolean; date?: string; lat?: number | null; lng?: number | null; geofence_radius?: number | null };
 
@@ -1326,7 +1346,7 @@ function PunchRules({ attendance, punchBeforeVisit }: { attendance: SettingsData
 }
 
 function MasterData() {
-  const [type, setType] = useState<(typeof MASTER_TYPES)[number]['key']>('action-taken-options');
+  const [type, setType] = useState<(typeof MASTER_TYPES)[number]['key']>('bill-heads');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<MasterRow | 'new' | null>(null);
@@ -1392,6 +1412,7 @@ function MasterData() {
                   { key: 'def', header: '', render: (r: MasterRow) => (r.is_default ? <Badge tone="blue">Default</Badge> : null) },
                 ]
               : []),
+            ...(type === 'bill-heads' ? [{ key: 'amount', header: 'Amount', render: (r: MasterRow) => <span className="tabular-nums">{money(r.amount ?? 0)}</span> }] : []),
             ...(type === 'holidays' ? [{ key: 'date', header: 'Date', render: (r: MasterRow) => date(r.date) }] : []),
             ...(type === 'service-locations'
               ? [
@@ -1462,6 +1483,7 @@ function MasterDialog({ type, row, onClose }: { type: string; row: MasterRow | n
     annual_quota: String(row?.annual_quota ?? ''),
     is_paid: row?.is_paid ?? true,
     date: row?.date ?? '',
+    amount: row?.amount != null ? toMajor(row.amount) || '0' : '',
     lat: row?.lat != null ? String(row.lat) : '',
     lng: row?.lng != null ? String(row.lng) : '',
     geofence_radius: row?.geofence_radius ? String(row.geofence_radius) : '',
@@ -1496,6 +1518,7 @@ function MasterDialog({ type, row, onClose }: { type: string; row: MasterRow | n
     if (type === 'upi-accounts') Object.assign(base, { vpa: String(form.vpa).trim(), payee_name: form.payee_name, branch_id: form.branch_id || null, is_default: form.is_default });
     if (type === 'leave-types') Object.assign(base, { code: form.code || null, annual_quota: form.annual_quota === '' ? 0 : Number(form.annual_quota), is_paid: form.is_paid });
     if (type === 'holidays') base.date = form.date;
+    if (type === 'bill-heads') base.amount = toMinor(String(form.amount));
     if (type === 'shifts') Object.assign(base, { start_time: form.start_time, end_time: form.end_time, grace_minutes: form.grace_minutes === '' ? 0 : Number(form.grace_minutes), is_default: form.is_default });
     if (type === 'service-locations') Object.assign(base, { code: form.code || null, city: form.city || null, pincodes: form.pincodes || null, technician_ids: techIds });
     return base;
@@ -1622,6 +1645,11 @@ function MasterDialog({ type, row, onClose }: { type: string; row: MasterRow | n
             </div>
             <Checkbox label="Company default" description="Applies to everyone without their own shift." checked={Boolean(form.is_default)} onChange={(v) => setForm({ ...form, is_default: v })} />
           </>
+        )}
+        {type === 'bill-heads' && (
+          <Field label="Usual amount (₹)" required error={e('amount')} hint="Filled in on the bill; the technician can change it there. 0 if it differs every time.">
+            <Input inputMode="decimal" value={String(form.amount)} onChange={(ev) => setForm({ ...form, amount: ev.target.value.replace(/[^\d.]/g, '') })} placeholder="800" />
+          </Field>
         )}
         {type === 'holidays' && (
           <Field label="Date" required error={e('date')}>

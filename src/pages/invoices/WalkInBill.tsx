@@ -75,7 +75,10 @@ function linesOf(invoice: Invoice): { lines: BillLine[]; discount: number } {
   let discount = invoice.discount_amount;
   const lines: BillLine[] = [];
   for (const v of invoice.job?.visits ?? []) {
-    if (v.labour_charge) {
+    const heads = (v.charges ?? []).filter((c) => c.type === "service");
+    if (heads.length) {
+      for (const c of heads) lines.push({ ...blankService(), description: c.description, quantity: String(Number(c.quantity)), unit_price: toMajor(c.unit_price) || "0" });
+    } else if (v.labour_charge) {
       lines.push({ ...blankService(), description: `Service charge${v.action_taken ? ` – ${v.action_taken.name}` : ""}`, unit_price: toMajor(v.labour_charge) });
     }
     let used = 0;
@@ -90,6 +93,11 @@ function linesOf(invoice: Invoice): { lines: BillLine[]; discount: number } {
         unit_price: toMajor(u.unit_price) || "0",
       });
     }
+    for (const c of v.charges ?? []) {
+      if (c.type !== "part") continue;
+      used += c.total_price;
+      lines.push({ ...blankService(), type: "part", description: c.description, quantity: String(Number(c.quantity)), unit_price: toMajor(c.unit_price) || "0" });
+    }
     const adjustment = v.spare_charge - used;
     if (adjustment > 0) lines.push({ ...blankService(), type: "part", description: "Spare charge adjustment", unit_price: toMajor(adjustment) });
     else if (adjustment < 0) discount -= adjustment;
@@ -100,15 +108,16 @@ function linesOf(invoice: Invoice): { lines: BillLine[]; discount: number } {
 /**
  * Counter bill for a walk-in customer: services and/or parts sold from branch stock, paid at the counter.
  * With a job: the same screen bills that job (the technician closed it without charges) for the job's customer.
+ * With `prebill`: the job's invoice before the visit, unpaid; the technician's bill starts with it (`invoice`: the one to change).
  * With an invoice: edits that bill (date, lines, discount, note) while Settings → Edit invoices is on.
  */
-export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoice?: Invoice; onDone?: () => void } = {}) {
+export default function WalkInBill({ job, invoice, prebill = false, onDone }: { job?: Job; invoice?: Invoice; prebill?: boolean; onDone?: () => void } = {}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { data: lookups } = useLookups();
   const billing = lookups?.billing;
-  const editing = !!invoice;
+  const editing = !!invoice && !prebill;
   const [start] = useState(() => (invoice ? linesOf(invoice) : null));
 
   const [customer, setCustomer] = useState<Customer | null>(invoice?.customer ?? job?.customer ?? null);
@@ -172,8 +181,10 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
     setLines((ls) => ls.filter((l) => l.key !== key));
   const addService = () => setLines((ls) => [...ls, blankService()]);
   // Takes the place of the empty line the bill starts with.
-  const addSiteVisit = () =>
-    setLines((ls) => [...ls.filter((l) => l.item || l.description || l.unit_price), { ...blankService(), description: "Site visit charge", unit_price: SITE_VISIT_CHARGE }]);
+  const addCharge = (description: string, unit_price: string) =>
+    setLines((ls) => [...ls.filter((l) => l.item || l.description || l.unit_price), { ...blankService(), description, unit_price }]);
+  const addSiteVisit = () => addCharge("Site visit charge", SITE_VISIT_CHARGE);
+  const heads = lookups?.bill_heads ?? [];
   // A part not kept in stock: typed in by name and price, like an estimate line.
   const addTypedPart = (name: string) => {
     setLines((ls) => [...ls, { ...blankService(), type: "part", description: name }]);
@@ -210,6 +221,14 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
         unit_price: l.unit_price === "" ? null : toMinor(l.unit_price),
         gst_rate: mode !== "none" ? l.gst_rate : null,
       }));
+      if (prebill && job) {
+        const body = { branch_id: branchId ? Number(branchId) : null, items, discount: discountMinor || null, notes: notes.trim() || null, is_gst: gstRegistered ? isGst : null, prices_include_gst: mode !== "none" ? inclusive : null };
+        const url = `/jobs/${job.id}/pre-invoice`;
+        const res = await (invoice ? api.patch<Envelope<Invoice> & { message?: string }>(url, body) : api.post<Envelope<Invoice> & { message?: string }>(url, body));
+        toast.success(res.message ?? "Invoice saved.");
+        onDone?.();
+        return;
+      }
       if (invoice) {
         const res = await api.put<Envelope<Invoice> & { message?: string }>(`/invoices/${invoice.id}`, {
           invoice_date: invoiceDate,
@@ -289,7 +308,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
 
   return (
     <form onSubmit={submit}>
-      {invoice ? (
+      {editing && invoice ? (
         <PageHeader
           back={
             <Link
@@ -333,7 +352,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
           />
           <Card title="Bill settings">
             <div className="space-y-4">
-              <Field
+              {!prebill && <Field
                 label="Invoice date"
                 required
                 error={f("invoice_date")}
@@ -346,7 +365,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
                 }
               >
                 <Input type="date" value={invoiceDate} max={today()} onChange={(e) => setInvoiceDate(e.target.value)} />
-              </Field>
+              </Field>}
               {editing && gstRegistered && (
                 <p className="text-sm text-slate-600">
                   {!isGst ? "Non-GST bill" : inclusive ? "GST bill, GST included in the prices" : "GST bill, GST added on top"}. Use “Change GST” on the invoice to change it.
@@ -410,7 +429,13 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
           padded={false}
           actions={
             <>
-              {job && (
+              {heads.length > 0 && (
+                <Select aria-label="Add a bill head" value="" className="h-8 w-44 py-0 text-sm" onChange={(e) => { const h = heads.find((x) => String(x.id) === e.target.value); if (h) addCharge(h.name, toMajor(h.amount) || "0"); }}>
+                  <option value="">Add a bill head…</option>
+                  {heads.map((h) => <option key={h.id} value={h.id}>{h.name} · {money(h.amount)}</option>)}
+                </Select>
+              )}
+              {job && !heads.length && (
                 <Hint text="For a visit that was only an inspection, on a job that is open, pending or waiting for a part. The amount can be changed.">
                   <Button size="sm" variant="secondary" icon={<MapPin className="h-4 w-4" />} onClick={addSiteVisit}>
                     Site visit charge
@@ -504,7 +529,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
           />
         </div>
 
-        {job && technician && (
+        {job && technician && !prebill && (
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-card">
             <input
               type="checkbox"
@@ -523,7 +548,16 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
           </label>
         )}
 
-        {invoice ? (
+        {prebill ? (
+          <section aria-label="Save" className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-card sm:flex-row sm:items-center sm:justify-between">
+            <p className="max-w-xl text-sm text-slate-600">
+              The invoice is unpaid. The technician’s bill starts with these lines, and they collect the payment at the visit. Stock parts are taken out when the visit starts.
+            </p>
+            <Button type="submit" loading={saving} disabled={!lines.length}>
+              {invoice ? "Save changes" : "Make invoice"} · {money(total)}
+            </Button>
+          </section>
+        ) : invoice ? (
           <section aria-label="Save" className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-card sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-slate-600">
               {invoice.paid_amount > 0 ? (

@@ -18,6 +18,7 @@ import { MapEmbed, MethodLabel, PriorityBadge, StatusBadge } from '@/components/
 import { RecordPayment } from '@/pages/invoices/PaymentDialogs';
 import { Hint } from '@/components/tutorial';
 import { SignaturePad } from '@/components/SignaturePad';
+import { ChargesEditor, EarlierBills, TypedParts, partsTotal, savedLines, typedParts, type ChargeLine } from './VisitBill';
 
 export default function TechJobDetail() {
   const { t } = useTranslation();
@@ -25,7 +26,8 @@ export default function TechJobDetail() {
   const q = useQuery({ queryKey: ['tech-job', id], queryFn: () => api.get<Envelope<Job>>(`/jobs/${id}`).then((r) => r.data) });
   const job = q.data;
   const active = job?.visits?.find((v) => v.status === 'in_progress');
-  const unpaid = job?.invoices?.filter((i) => i.balance_amount > 0) ?? [];
+  // The office's invoice for the coming visit is collected at the end of that visit.
+  const unpaid = job?.invoices?.filter((i) => i.balance_amount > 0 && !i.is_prebill) ?? [];
   const [starting, setStarting] = useState(false);
   const [collecting, setCollecting] = useState<Invoice | null>(null);
   const [completed, setCompleted] = useState<{ invoice: Invoice | null; payment: Payment | null; status: string } | null>(null);
@@ -294,7 +296,7 @@ function ActiveService({ job, visitId, onCompleted }: { job: Job; visitId: numbe
         tabs={[
           { value: 'call', label: t('job.tab.call') },
           { value: 'images', label: t('job.tab.images'), count: v.data?.images?.length },
-          { value: 'spare', label: t('job.tab.spare'), count: v.data?.inventory_usage?.length },
+          { value: 'spare', label: t('job.tab.spare'), count: v.data && (v.data.inventory_usage?.length ?? 0) + typedParts(v.data).length },
           { value: 'summary', label: t('job.tab.summary') },
         ]}
       />
@@ -307,7 +309,8 @@ function ActiveService({ job, visitId, onCompleted }: { job: Job; visitId: numbe
           {tab === 'call' && <CallTab job={job} visit={v.data} />}
           {tab === 'images' && <ImagesTab visit={v.data} />}
           {tab === 'spare' && <SpareTab visit={v.data} />}
-          {tab === 'summary' && <SummaryTab job={job} visit={v.data} onCompleted={onCompleted} />}
+          {/* Stays mounted, so looking at the parts again doesn't lose what was typed here. */}
+          <div className={tab === 'summary' ? undefined : 'hidden'}><SummaryTab job={job} visit={v.data} onCompleted={onCompleted} /></div>
         </>
       )}
     </>
@@ -332,9 +335,8 @@ function CallTab({ job, visit }: { job: Job; visit: Visit }) {
     serial_no: job.customer_product?.serial_no ?? '',
     outdoor_serial_no: job.customer_product?.outdoor_serial_no ?? '',
     model_no: job.customer_product?.model_no ?? '',
-    customer_satisfaction_code: job.customer_satisfaction_code ?? '',
   });
-  const m = useApiMutation(() => api.patch(`/visits/${visit.id}`, { ...form, model_no: form.model_no.trim() || null, complaint_type_id: form.complaint_type_id || null, customer_satisfaction_code: form.customer_satisfaction_code.trim() || null }), {
+  const m = useApiMutation(() => api.patch(`/visits/${visit.id}`, { ...form, model_no: form.model_no.trim() || null, complaint_type_id: form.complaint_type_id || null }), {
     toastValidation: false,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tech-job', String(job.id)] }),
   });
@@ -386,9 +388,6 @@ function CallTab({ job, visit }: { job: Job; visit: Visit }) {
           </Field>
           <Field label={t('job.outdoorSerial')}>
             <Input value={form.outdoor_serial_no} onChange={(ev) => setForm({ ...form, outdoor_serial_no: ev.target.value })} disabled={!job.customer_product} />
-          </Field>
-          <Field label={t('job.satisfactionCode')} error={e('customer_satisfaction_code')} hint={t('job.satisfactionHint')}>
-            <Input value={form.customer_satisfaction_code} maxLength={50} autoComplete="off" onChange={(ev) => setForm({ ...form, customer_satisfaction_code: ev.target.value })} />
           </Field>
         </div>
         <MapEmbed lat={visit.location_lat} lng={visit.location_lng} label={t('job.visitLocation')} />
@@ -658,6 +657,7 @@ function SpareTab({ visit }: { visit: Visit }) {
           </ul>
         )}
       </Card>
+      <TypedParts visit={visit} />
       <ConfirmDialog open={removing !== null} onClose={() => setRemoving(null)} title={t('job.removeItemTitle')} message={t('job.removeItemMessage')} confirmLabel={t('action.remove')} loading={remove.isPending} onConfirm={() => removing && remove.mutate(removing)} />
     </div>
   );
@@ -669,19 +669,23 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
   const { user } = useAuth();
   const { data: lookups } = useLookups();
   const { data: staff } = useStaffOptions('technician');
-  const usageTotal = (visit.inventory_usage ?? []).reduce((a, u) => a + u.total_price, 0);
-  const previousBalance = (job.invoices ?? []).reduce((sum, i) => sum + i.balance_amount, 0);
-  // The bill these charges can be added to. The office's own bill is never changed by a visit.
-  const visitsBill = job.invoice && !job.invoice.by_office ? job.invoice : null;
-  const [ownBill, setOwnBill] = useState(false);
+  const spares = partsTotal(visit);
+  const prebill = job.invoices?.find((i) => i.is_prebill) ?? null;
+  const earlier = (job.invoices ?? []).filter((i) => !i.is_prebill);
+  const earlierDue = earlier.reduce((sum, i) => sum + i.balance_amount, 0);
+  // Untouched, the charges are the server's: saved before, or filled in from the office's invoice.
+  const [edited, setEdited] = useState<ChargeLine[] | null>(null);
+  const lines = edited ?? savedLines(visit);
+  const canGst = !!lookups?.billing.gst_registered;
+  const [gstChoice, setGstChoice] = useState<boolean | null>(null);
+  const gst = canGst && (gstChoice ?? !!prebill?.is_gst);
+  const inclusive = prebill?.is_gst ? prebill.prices_include_gst !== false : lookups?.billing.job_prices !== 'before_gst';
   const [form, setForm] = useState({
     status: 'completed' as 'completed' | 'pending' | 'part_pending' | 'cancelled',
     action_taken_id: '',
     service_summary: visit.service_summary ?? '',
     customer_satisfaction_code: job.customer_satisfaction_code ?? '',
     assisted_staff_id: '',
-    labour_charge: '',
-    spare_charge: toMajor(usageTotal),
     payment_method: '', // chosen each time: starting on cash recorded UPI payments as cash
     amount_collected: '',
     payment_reference: '',
@@ -709,8 +713,20 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
   );
   // A cancellation waits for the office, so nothing is billed or collected on it.
   const cancelling = form.status === 'cancelled';
-  const total = cancelling ? 0 : toMinor(form.labour_charge) + toMinor(form.spare_charge);
-  const due = cancelling ? 0 : total + previousBalance;
+  const total = cancelling ? 0 : lines.reduce((a, l) => a + toMinor(l.amount), 0) + spares;
+  const charges = lines.map((l) => ({ bill_head_id: l.bill_head_id, description: l.description.trim(), unit_price: toMinor(l.amount) }));
+  const unnamed = charges.some((l) => !l.description);
+  // GST on top, and what the office's invoice already has on it, are worked out by the server.
+  const ask = !cancelling && total > 0 && !unnamed && ((gst && !inclusive) || !!prebill);
+  const bill = { charges, is_gst: gst, prices_include_gst: gst ? inclusive : null, new_invoice: true };
+  const preview = useQuery({
+    queryKey: ['bill-preview', visit.id, spares, bill],
+    queryFn: () => api.post<Envelope<{ total: number; due: number }>>(`/visits/${visit.id}/bill-preview`, bill).then((r) => r.data),
+    enabled: ask,
+  });
+  const billTotal = ask && preview.data ? preview.data.total : total;
+  const due = cancelling ? 0 : ask && preview.data ? preview.data.due : total + earlierDue;
+  const dueKnown = !ask || !!preview.data;
   const collects = ['cash', 'upi', 'cheque', 'bank_transfer'].includes(form.payment_method);
   const collected = form.amount_collected === '' ? due : toMinor(form.amount_collected);
 
@@ -721,13 +737,11 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
         status: form.status,
         action_taken_id: form.action_taken_id ? Number(form.action_taken_id) : null,
         service_summary: form.service_summary,
-        customer_satisfaction_code: form.customer_satisfaction_code.trim() || null,
+        customer_satisfaction_code: form.status === 'completed' ? form.customer_satisfaction_code.trim() || null : null,
         assisted_staff_id: form.assisted_staff_id ? Number(form.assisted_staff_id) : null,
-        new_invoice: !cancelling && total > 0 && ownBill,
-        labour_charge: cancelling ? 0 : toMinor(form.labour_charge),
-        spare_charge: cancelling ? 0 : toMinor(form.spare_charge),
-        payment_method: !cancelling && (total > 0 || collected > 0) ? form.payment_method : null,
-        amount_collected: !cancelling && collects ? collected : 0,
+        ...(cancelling ? { labour_charge: 0, spare_charge: 0 } : bill),
+        payment_method: due > 0 ? form.payment_method || null : null,
+        amount_collected: due > 0 && collects ? collected : 0,
         payment_reference: form.payment_reference || null,
         ...(pos ?? {}),
       });
@@ -780,9 +794,9 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
             aria-label={t('job.actionTaken')}
           />
         </Field>
-        <Field label={t('job.satisfactionCode')} error={e('customer_satisfaction_code')} hint={t('job.satisfactionHint')}>
+        {form.status === 'completed' && <Field label={t('job.satisfactionCode')} error={e('customer_satisfaction_code')} hint={t('job.satisfactionHint')}>
           <Input value={form.customer_satisfaction_code} maxLength={50} autoComplete="off" onChange={(ev) => setForm({ ...form, customer_satisfaction_code: ev.target.value })} />
-        </Field>
+        </Field>}
         <Field label={form.status === 'cancelled' ? t('job.cancelReason') : t('job.serviceSummary')} required error={e('service_summary')}>
           <Textarea rows={3} value={form.service_summary} onChange={(ev) => setForm({ ...form, service_summary: ev.target.value })} placeholder={form.status === 'cancelled' ? t('job.cancelReasonPlaceholder') : t('job.summaryPlaceholder')} />
         </Field>
@@ -796,48 +810,42 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
             ))}
           </Select>
         </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={t('job.labourCharge')} error={e('labour_charge')}>
-            <Input inputMode="decimal" value={form.labour_charge} onChange={(ev) => setForm({ ...form, labour_charge: ev.target.value.replace(/[^\d.]/g, ''), amount_collected: '' })} placeholder="0" />
-          </Field>
-          <Field label={t('job.spareCharge')} error={e('spare_charge')} hint={usageTotal ? t('job.itemsUsed', { amount: money(usageTotal) }) : undefined}>
-            <Input inputMode="decimal" value={form.spare_charge} onChange={(ev) => setForm({ ...form, spare_charge: ev.target.value.replace(/[^\d.]/g, ''), amount_collected: '' })} placeholder="0" />
-          </Field>
-        </div>
-        {total > 0 && visitsBill && (
-          <Field label={t('job.invoice')} hint={ownBill ? t('job.newInvoiceHint', { number: visitsBill.invoice_number }) : t('job.addToInvoiceHint', { number: visitsBill.invoice_number, amount: money(visitsBill.total_amount) })}>
-            <div className="grid grid-cols-2 gap-2">
-              {[false, true].map((own) => (
-                <button
-                  key={String(own)}
-                  type="button"
-                  aria-pressed={ownBill === own}
-                  onClick={() => setOwnBill(own)}
-                  className={cn('rounded-lg border py-2 text-sm font-medium', ownBill === own ? 'border-brand-600 bg-brand-50 text-brand-800 ring-1 ring-brand-600' : 'border-slate-200 text-slate-600')}
-                >
-                  {own ? t('job.newInvoice') : t('job.addToInvoice')}
-                </button>
-              ))}
-            </div>
-          </Field>
-        )}
-        {total > 0 && !visitsBill && !!job.invoices?.length && (
-          <p className="text-sm text-slate-600">{t('job.officeBilled', { numbers: job.invoices.map((i) => `${i.invoice_number} (${money(i.total_amount)})`).join(', ') })}</p>
+        {!cancelling && (
+          <>
+            <EarlierBills job={job} invoices={earlier} />
+            {prebill && <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-900">{t('job.prebillHint', { number: prebill.invoice_number })}</p>}
+            <ChargesEditor lines={lines} onChange={(l) => { setEdited(l); setForm((f) => ({ ...f, amount_collected: '' })); }} error={unnamed ? t('job.chargeNameMissing') : e('charges')} />
+            {canGst && total > 0 && (
+              <Field label={t('job.billType')} error={e('is_gst')}>
+                <div className="grid grid-cols-2 gap-2">
+                  {[false, true].map((g) => (
+                    <button key={String(g)} type="button" aria-pressed={gst === g} onClick={() => { setGstChoice(g); setForm((f) => ({ ...f, amount_collected: '' })); }} className={cn('rounded-lg border py-2 text-sm font-medium', gst === g ? 'border-brand-600 bg-brand-50 text-brand-800 ring-1 ring-brand-600' : 'border-slate-200 text-slate-600')}>
+                      {g ? t('job.gstBill') : t('job.nonGstBill')}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            )}
+          </>
         )}
         <div className="rounded-lg bg-slate-50 p-3 text-sm">
           <div className="flex justify-between">
-            <span>{t('job.thisVisit')}</span>
-            <span className="font-semibold tabular-nums">{money(total)}</span>
+            <span>{t('job.spareCharge')}</span>
+            <span className="tabular-nums">{money(cancelling ? 0 : spares)}</span>
           </div>
-          {previousBalance > 0 && (
+          <div className="flex justify-between">
+            <span>{t('job.thisVisit')}</span>
+            <span className="font-semibold tabular-nums">{dueKnown ? money(billTotal) : '…'}</span>
+          </div>
+          {!cancelling && earlierDue > 0 && (
             <div className="flex justify-between text-amber-800">
               <span>{t('job.previousBalance')}</span>
-              <span className="tabular-nums">{money(previousBalance)}</span>
+              <span className="tabular-nums">{money(earlierDue)}</span>
             </div>
           )}
           <div className="mt-1 flex justify-between border-t border-slate-200 pt-1 text-base">
             <span>{t('job.amountDue')}</span>
-            <span className="font-bold tabular-nums">{money(due)}</span>
+            <span className="font-bold tabular-nums">{dueKnown ? money(due) : '…'}</span>
           </div>
         </div>
 
@@ -906,7 +914,7 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
           block
           text={form.status === 'completed' ? t('job.completeHint') : form.status === 'pending' ? t('job.pendingHint') : form.status === 'part_pending' ? t('job.partPendingHint') : t('job.cancelHint')}
         >
-          <Button size="lg" className="w-full" variant={form.status === 'cancelled' ? 'danger' : 'primary'} icon={<CheckCircle2 className="h-5 w-5" />} disabled={due > 0 && !form.payment_method} onClick={() => setConfirming(true)}>
+          <Button size="lg" className="w-full" variant={form.status === 'cancelled' ? 'danger' : 'primary'} icon={<CheckCircle2 className="h-5 w-5" />} disabled={(due > 0 && !form.payment_method) || !dueKnown || (!cancelling && unnamed)} onClick={() => setConfirming(true)}>
             {form.status === 'completed' ? t('job.saveInvoice') : form.status === 'pending' ? t('job.savePending') : form.status === 'part_pending' ? t('job.savePartPending') : t('job.cancelJob')}
           </Button>
         </Hint>
@@ -918,8 +926,8 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
         title={form.status === 'completed' ? t('job.confirmComplete') : form.status === 'pending' ? t('job.confirmPending') : form.status === 'part_pending' ? t('job.confirmPartPending') : t('job.confirmCancel')}
         message={
           <>
-            {form.status !== 'cancelled' && <>{t('job.totalCharge', { amount: money(total) })} </>}
-            {collects && collected > 0 && (
+            {form.status !== 'cancelled' && <>{t('job.totalCharge', { amount: money(billTotal) })} </>}
+            {due > 0 && collects && collected > 0 && (
               <>
                 <Trans i18nKey="job.youCollected" values={{ amount: money(collected), method: t(`method.${form.payment_method}`) }} components={{ strong: <strong /> }} />{' '}
               </>

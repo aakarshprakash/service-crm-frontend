@@ -136,9 +136,26 @@ export interface Visit {
   action_taken?: Named | null;
   assisted_staff?: Named | null;
   inventory_usage?: Usage[];
+  charges?: VisitCharge[];
+  invoice_id?: number | null;
   images?: JobImage[];
   job?: { id: number; crm_call_id: string };
 }
+
+/** A bill line that isn't from stock: a charge (bill head or typed in), or a part typed in by name. */
+export interface VisitCharge {
+  id: number;
+  type: 'service' | 'part';
+  bill_head_id: number | null;
+  description: string;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+  under_warranty?: boolean;
+  job_part_id?: number | null;
+}
+
+export interface BillHead { id: number; name: string; amount: number }
 
 export interface Usage {
   id: number;
@@ -354,6 +371,8 @@ export interface Invoice {
   pay_link?: string;
   /** On a job: made or edited by the office, so a visit's charges go on another bill. */
   by_office?: boolean;
+  /** Made by the office before the visit, unpaid: the technician's bill starts with it and takes its number. */
+  is_prebill?: boolean;
   upi?: { account_id: number; name: string; vpa: string; payee_name: string; amount: number; link: string } | null;
 }
 
@@ -540,6 +559,12 @@ export interface Lookups {
   /** Settings → Preferences → Jobs: the office may edit a completed job / set a job's status, with a reason. */
   job_edit_completed?: boolean;
   job_manual_status?: boolean;
+  /** Jobs without a technician blink in the Jobs list. */
+  job_blink_unassigned?: boolean;
+  /** The office can make a job's invoice before the visit. */
+  job_pre_invoice?: boolean;
+  /** What visits are charged for, with the usual amount (paise). */
+  bill_heads?: BillHead[];
   tech_app?: { show_leave: boolean; gst_bills?: boolean };
 }
 

@@ -249,10 +249,22 @@ export default function InvoiceDetail() {
 }
 
 function VisitRows({ v }: { v: NonNullable<NonNullable<Invoice['job']>['visits']>[number] }) {
-  const usageTotal = (v.inventory_usage ?? []).reduce((a, u) => a + u.total_price, 0);
+  const parts = (v.charges ?? []).filter((c) => c.type === 'part');
+  const heads = (v.charges ?? []).filter((c) => c.type === 'service');
+  const usageTotal = (v.inventory_usage ?? []).reduce((a, u) => a + u.total_price, 0) + parts.reduce((a, c) => a + c.total_price, 0);
   return (
     <>
-      {v.labour_charge > 0 && (
+      {heads.map((c, i) => (
+        <tr key={`c${c.id}`}>
+          <td className="px-5 py-2.5">
+            {c.description}
+            {i === 0 && <p className="text-xs text-slate-500">{date(v.start_time)} · {v.technician?.name}</p>}
+          </td>
+          <td className="px-5 py-2.5 text-right">{qty(c.quantity)}</td>
+          <td className="px-5 py-2.5 text-right tabular-nums">{money(c.total_price)}</td>
+        </tr>
+      ))}
+      {!heads.length && v.labour_charge > 0 && (
         <tr>
           <td className="px-5 py-2.5">
             Service charge {v.action_taken && `– ${v.action_taken.name}`}
@@ -273,6 +285,15 @@ function VisitRows({ v }: { v: NonNullable<NonNullable<Invoice['job']>['visits']
             {qty(u.quantity)} {u.item?.unit_of_measure}
           </td>
           <td className="px-5 py-2.5 text-right tabular-nums">{money(u.total_price)}</td>
+        </tr>
+      ))}
+      {parts.map((c) => (
+        <tr key={`p${c.id}`}>
+          <td className="px-5 py-2.5">
+            {c.description} <span className="text-xs text-slate-500">@ {money(c.unit_price)}{c.under_warranty ? ', under warranty' : ''}</span>
+          </td>
+          <td className="px-5 py-2.5 text-right">{qty(c.quantity)}</td>
+          <td className="px-5 py-2.5 text-right tabular-nums">{money(c.total_price)}</td>
         </tr>
       ))}
       {v.spare_charge !== usageTotal && (
