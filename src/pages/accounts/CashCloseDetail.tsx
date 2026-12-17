@@ -2,14 +2,17 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useAuth } from '@/auth/AuthProvider';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, HandCoins, Landmark } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Circle, HandCoins, Landmark } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { fieldError, useApiMutation } from '@/lib/hooks';
 import { date, dateTime, money, toMajor, toMinor, today } from '@/lib/format';
 import type { CashClose, CashSummary, WalletDay } from '@/lib/types';
 import { Button, Card, DataTable, Field, Input, Modal, PageHeader, QueryState, Select, Textarea } from '@/components/ui';
-import { MethodLabel, StatusBadge } from '@/components/domain';
+import { StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
+import { cn } from '@/lib/utils';
+import { DecideDialog, RevertClaimDialog, type ClaimToDecide } from '@/pages/expenses/claimDialogs';
+import { CashSlip, SettlementDetails, claimTotals, expenseLines, hasSettlementDetails, useFolds, type Decision } from './CashExpenses';
 import { TakeCashDialog } from './DailyDesk';
 import { PayTechnicianDialog } from './PayTechnicianDialog';
 import { RevertButton, RevertHandoverDialog } from './RevertHandover';
@@ -26,7 +29,19 @@ export default function CashCloseDetail() {
   const navigate = useNavigate();
   const c = q.data?.close;
   const due = Math.max(0, c?.expected_in_hand ?? 0);
-  const techMismatch = c && c.amount_confirmed !== due;
+  const name = c?.technician?.name ?? 'the technician';
+  // The same figures as the count pop-up, so both always agree.
+  const day = c?.close_date.slice(0, 10);
+  const summary = useQuery({
+    queryKey: ['cash-summary', String(c?.technician_id), day],
+    queryFn: () => api.get<Envelope<CashSummary>>('/accounts/cash-summary', { technician_id: c!.technician_id, date: day }).then((r) => r.data),
+    enabled: !!c,
+  });
+  const s = summary.data;
+  const claims = s ? claimTotals(s) : null;
+  const folds = useFolds(['expenses', 'entered', 'paid', 'received']);
+  const [deciding, setDeciding] = useState<Decision | null>(null);
+  const [revertingClaim, setRevertingClaim] = useState<ClaimToDecide | null>(null);
 
   return (
     <QueryState loading={q.isLoading} error={q.error} onRetry={q.refetch}>
@@ -76,92 +91,93 @@ export default function CashCloseDetail() {
             }
           />
 
-          {techMismatch && (
-            <div className="mb-6 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              <AlertTriangle className="h-5 w-5 shrink-0" />
-              <div>
-                Technician declared <strong>{money(c.amount_confirmed)}</strong> against an expected <strong>{money(due)}</strong> (difference {money(c.amount_confirmed - due)}).
-                {c.technician_remarks && <p className="mt-1">Remark: “{c.technician_remarks}”</p>}
-              </div>
-            </div>
-          )}
-
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="space-y-6">
-              <Card title="Reconciliation">
-                <dl className="space-y-2 text-sm">
-                  <Line k="Opening (carried forward)" v={c.opening_balance} />
-                  <Line k="Cash collected" v={c.total_cash_collected} />
-                  <Line k="Cheques collected" v={c.total_cheque_collected} />
-                  {!!c.total_advances && <Line k="Paid by the office" v={c.total_advances} />}
-                  {!!c.total_expenses && <Line k="Expenses" v={-c.total_expenses} />}
-                  <Line k="Expected in hand" v={c.expected_in_hand} strong />
-                  <Line k="Declared by technician" v={c.amount_confirmed} />
-                  <Line k="Verified count" v={c.amount_verified} />
-                  <Line k="Discrepancy" v={c.discrepancy_amount} red={c.discrepancy_amount !== 0} />
-                  <Line k="Deposited" v={c.total_deposited} />
-                  {c.closing_balance < 0 ? <Line k="Office owes them" v={-c.closing_balance} strong /> : <Line k="Carry forward" v={c.closing_balance} strong />}
-                  <div className="border-t border-slate-100 pt-2 text-xs text-slate-500">UPI / bank received (no hand-over): {money(c.total_digital_collected)}</div>
-                </dl>
-                {c.discrepancy_remarks && <p className="mt-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Accountant: {c.discrepancy_remarks}</p>}
-                {c.verifier && <p className="mt-2 text-xs text-slate-500">Verified by {c.verifier.name} · {dateTime(c.verified_at)}</p>}
-              </Card>
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
+            <div className="space-y-4">
+              <CashSlip
+                name={name}
+                lines={[
+                  { label: 'Carried from before', amount: c.opening_balance },
+                  { label: 'Cash collected', amount: c.total_cash_collected },
+                  ...(c.total_cheque_collected ? [{ label: 'Cheques collected', amount: c.total_cheque_collected }] : []),
+                  ...(c.total_advances ? [{ label: 'Paid by the office', amount: c.total_advances }] : []),
+                  ...expenseLines(claims?.approvedTotal ?? c.total_expenses ?? 0, claims?.pendingTotal ?? 0),
+                ]}
+                expected={c.expected_in_hand}
+                undecided={claims?.pending.length ?? 0}
+              />
+              <ol className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-card">
+                <Step
+                  done
+                  warn={c.amount_confirmed !== due}
+                  title={<>{name} counted <strong className="tabular-nums">{money(c.amount_confirmed)}</strong></>}
+                  note={c.amount_confirmed === due ? 'Same as the amount to take' : difference(c.amount_confirmed - due)}
+                  quote={c.technician_remarks}
+                />
+                <Step
+                  done={!!c.verified_at}
+                  warn={!!c.discrepancy_amount}
+                  title={c.verified_at ? <>Office counted <strong className="tabular-nums">{money(c.amount_verified ?? 0)}</strong></> : 'Office count'}
+                  note={c.verified_at ? `${c.discrepancy_amount ? `${difference(c.discrepancy_amount)} · ` : ''}${c.verifier ? `${c.verifier.name}, ` : ''}${dateTime(c.verified_at)}` : 'Not counted yet. Use Count & take cash.'}
+                  quote={c.discrepancy_remarks}
+                />
+                <Step
+                  done={!!c.verified_at && c.closing_balance <= 0}
+                  warn={!!c.verified_at && c.closing_balance < 0}
+                  title={
+                    c.closing_balance < 0 && c.verified_at ? (
+                      <>Office owes {name} <strong className="tabular-nums">{money(-c.closing_balance)}</strong></>
+                    ) : c.total_deposited > 0 ? (
+                      <>Taken in <strong className="tabular-nums">{money(c.total_deposited)}</strong></>
+                    ) : (
+                      'Cash taken in'
+                    )
+                  }
+                  note={
+                    c.closing_balance > 0
+                      ? c.is_latest === false && c.latest_close_date
+                        ? `${money(c.closing_balance)} went on to the handover of ${date(c.latest_close_date)}`
+                        : `${money(c.closing_balance)} is still with ${name}`
+                      : c.verified_at
+                        ? 'Nothing left to take'
+                        : 'After the count'
+                  }
+                />
+              </ol>
+              {!!s?.after_close && (
+                <p className="rounded-xl bg-sky-50 p-4 text-sm text-sky-900">
+                  {name} collected another <strong>{money(s.after_close)}</strong> after handing over. It comes with their next handover.
+                </p>
+              )}
               <WalletDayCard wallet={q.data?.wallet} />
             </div>
 
-            <div className="space-y-6 lg:col-span-2">
-              <Card title={`Collections (${q.data!.payments.length})`} padded={false}>
-                <DataTable
-                  rows={q.data!.payments}
-                  empty={<p className="px-5 py-6 text-sm text-slate-500">No collections in this close (carry-forward only).</p>}
-                  columns={[
-                    { key: 'time', header: 'Time', render: (p) => dateTime(p.paid_at) },
-                    {
-                      key: 'receipt',
-                      header: 'Receipt',
-                      render: (p) => (
-                        <>
-                          <NewTab to={p.invoice_id ? `/invoices/${p.invoice_id}` : null} title={p.invoice_number ? `Open invoice ${p.invoice_number}` : undefined}>
-                            {p.receipt_number}
-                          </NewTab>
-                          {p.invoice_number && <span className="block text-xs text-slate-500">{p.invoice_number}</span>}
-                        </>
-                      ),
-                    },
-                    {
-                      key: 'cust',
-                      header: 'Customer / call',
-                      hideOnMobile: true,
-                      render: (p) => (
-                        <>
-                          <NewTab to={p.customer_id ? `/customers/${p.customer_id}` : null}>{p.customer}</NewTab>
-                          {p.customer && p.call_id && ' · '}
-                          <NewTab to={p.job_id ? `/jobs/${p.job_id}` : null}>{p.call_id}</NewTab>
-                        </>
-                      ),
-                    },
-                    { key: 'method', header: 'Method', render: (p) => <MethodLabel method={p.method} /> },
-                    { key: 'ref', header: 'Ref.', hideOnMobile: true, render: (p) => p.reference_no ?? '—' },
-                    { key: 'amt', header: 'Amount', render: (p) => money(p.amount), className: 'text-right tabular-nums', headerClassName: 'text-right' },
-                  ]}
-                />
+            <div className="space-y-6">
+              <Card title="What is in this handover">
+                {s && hasSettlementDetails(s) ? (
+                  <SettlementDetails summary={s} closeId={c.id} folds={folds} onDecide={setDeciding} onRevert={setRevertingClaim} />
+                ) : (
+                  <p className="text-sm text-slate-500">{summary.isLoading ? 'Loading…' : 'No collections or expenses: only money carried from before.'}</p>
+                )}
               </Card>
-              <Card title="Deposits" padded={false}>
-                <DataTable
-                  rows={c.deposits}
-                  empty={<p className="px-5 py-6 text-sm text-slate-500">No deposits recorded yet.</p>}
-                  columns={[
-                    { key: 'date', header: 'Date', render: (d) => date(d.deposit_date) },
-                    { key: 'to', header: 'To', render: (d) => (d.deposited_to === 'bank' ? 'Bank' : 'Office') },
-                    { key: 'ref', header: 'Reference', render: (d) => d.reference_no ?? '—' },
-                    { key: 'by', header: 'Recorded by', hideOnMobile: true, render: (d) => d.recorder?.name },
-                    { key: 'amt', header: 'Amount', render: (d) => money(d.amount), className: 'text-right tabular-nums', headerClassName: 'text-right' },
-                  ]}
-                />
-              </Card>
+              {!!c.deposits?.length && (
+                <Card title="Cash taken in" padded={false}>
+                  <DataTable
+                    rows={c.deposits}
+                    columns={[
+                      { key: 'date', header: 'Date', render: (d) => date(d.deposit_date) },
+                      { key: 'to', header: 'To', render: (d) => (d.deposited_to === 'bank' ? 'Bank' : 'Office cash') },
+                      { key: 'ref', header: 'Reference', render: (d) => d.reference_no ?? '—' },
+                      { key: 'by', header: 'Recorded by', hideOnMobile: true, render: (d) => d.recorder?.name },
+                      { key: 'amt', header: 'Amount', render: (d) => money(d.amount), className: 'text-right tabular-nums', headerClassName: 'text-right' },
+                    ]}
+                  />
+                </Card>
+              )}
             </div>
           </div>
 
+          {deciding && <DecideDialog claim={deciding.claim} action={deciding.action} onClose={() => setDeciding(null)} />}
+          {revertingClaim && <RevertClaimDialog claim={revertingClaim} onClose={() => setRevertingClaim(null)} />}
           {dialog === 'pay' && c.technician && (
             <PayTechnicianDialog technician={{ id: c.technician_id, name: c.technician.name }} owed={-c.closing_balance} closeId={c.id} onClose={() => setDialog(null)} />
           )}
@@ -176,25 +192,24 @@ export default function CashCloseDetail() {
   );
 }
 
-/** A link that opens in a new tab, so the handover being checked stays open; plain text when there is nowhere to go. */
-function NewTab({ to, title, children }: { to: string | null; title?: string; children: React.ReactNode }) {
-  if (!children) return null;
-  if (!to) return <>{children}</>;
+/** One step of a handover: the technician's count, the office's count, the cash taken in. */
+function Step({ done, warn, title, note, quote }: { done: boolean; warn?: boolean; title: React.ReactNode; note: string; quote?: string | null }) {
+  const Icon = warn ? AlertTriangle : done ? Check : Circle;
   return (
-    <Link to={to} target="_blank" rel="noopener noreferrer" title={title} className="text-brand-700 hover:underline">
-      {children}
-    </Link>
+    <li className="flex gap-3">
+      <span className={cn('mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full', warn ? 'bg-amber-100 text-amber-800' : done ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400')}>
+        <Icon className="h-3.5 w-3.5" aria-hidden />
+      </span>
+      <div className="min-w-0">
+        <p className={done || warn ? 'text-slate-900' : 'text-slate-500'}>{title}</p>
+        <p className={cn('text-xs', warn ? 'font-medium text-amber-800' : 'text-slate-500')}>{note}</p>
+        {quote && <p className="mt-1 text-slate-600">“{quote}”</p>}
+      </div>
+    </li>
   );
 }
 
-function Line({ k, v, strong, red }: { k: string; v: number | null; strong?: boolean; red?: boolean }) {
-  return (
-    <div className="flex justify-between">
-      <dt className="text-slate-500">{k}</dt>
-      <dd className={`tabular-nums ${strong ? 'font-semibold text-slate-900' : ''} ${red ? 'font-semibold text-red-700' : ''}`}>{v === null ? '—' : money(v)}</dd>
-    </div>
-  );
-}
+const difference = (diff: number) => `${money(Math.abs(diff))} ${diff < 0 ? 'short' : 'extra'}`;
 
 function DepositDialog({ close, onClose }: { close: CashClose; onClose: () => void }) {
   const [form, setForm] = useState({ amount: toMajor(close.closing_balance), deposited_to: 'office', reference_no: '', deposit_date: today(), remarks: '' });

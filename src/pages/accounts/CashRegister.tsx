@@ -16,7 +16,7 @@ import { OfficeCloseBand, type OfficeClose } from './OfficeDayClose';
 type Pair = { cash: number; bank: number };
 /** A payment on an invoice, or income received without one (income_id set, no invoice). */
 interface ReceiptLine { at: string | null; customer: string; phone: string | null; invoice_id: number | null; invoice_number: string | null; income_id: number | null; category: string | null; job: string | null; job_id?: number | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number; entered_on?: string | null; entered_by?: string | null }
-interface PaymentLine { expense_id: number; user_id?: number | null; user?: string | null; category: string; description: string | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number }
+interface PaymentLine { expense_id: number; /** The staff claim it was approved from. */ claim_id?: number | null; user_id?: number | null; user?: string | null; category: string; description: string | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number }
 interface Group<L> { party: string; kind?: 'staff' | 'office' | 'online'; user_id?: number | null; lines: L[]; cash: number; bank: number }
 /** Money moved between cash and the bank. A technician's bank deposit or a payment to them by UPI names the technician. */
 interface Contra { transfer_id: number | null; technician_id?: number | null; technician?: string | null; particulars: string; ref: string | null; cash_in: number; bank_in: number; cash_out: number; bank_out: number }
@@ -184,6 +184,9 @@ interface Row { key: string; dir: 'in' | 'out' | 'move'; main: ReactNode; sub: R
 /** Everything for one person or source, the way the paper book writes "From Anwar …" then "To Anwar …". */
 interface Block { key: string; name: string; note?: string; rank: number; rows: Row[]; userId?: number; handed?: number; advanced?: Advance[]; wallet?: WalletMove[] }
 
+/** One claim on the claims page, whatever was decided on it. */
+const claimLink = (id: number) => `/accounts/expense-claims?claim=${id}&status=all`;
+
 function toBlocks(d: Day): Block[] {
   const blocks = new Map<string, Block>();
   const block = (key: string, name: string, rank: number, note?: string, userId?: number) => {
@@ -229,7 +232,7 @@ function toBlocks(d: Day): Block[] {
         key: `exp-${l.expense_id}`,
         dir: 'out',
         main: <span className="font-medium text-slate-900">{l.category}</span>,
-        sub: [l.description, l.ref].filter(Boolean).join(', '),
+        sub: joinParts([l.description, l.ref, l.claim_id ? <NewTabLink to={claimLink(l.claim_id)}>View claim</NewTabLink> : null]),
         method: l.book === 'bank' ? l.method : null,
         inCash: 0,
         inBank: 0,

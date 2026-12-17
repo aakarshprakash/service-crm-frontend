@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Building2, Check, ChevronRight, HandCoins, ImageIcon, Landmark, Plus, ReceiptText, UserRound, X } from 'lucide-react';
+import { Building2, Check, ChevronRight, ExternalLink, HandCoins, ImageIcon, Landmark, Plus, ReceiptText, UserRound, X } from 'lucide-react';
 import { api, type Envelope, type Paginated } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation } from '@/lib/hooks';
@@ -11,6 +11,7 @@ import type { CashClose, CashSummary, ExpenseClaim } from '@/lib/types';
 import { Avatar, Button, Field, Input, Modal, Select, Textarea } from '@/components/ui';
 import { AddExpenseDialog, DecideDialog, RevertClaimDialog, type ClaimToDecide } from '@/pages/expenses/claimDialogs';
 import { WalletNote } from '@/pages/expenses/WalletNote';
+import { NoteCounter } from './NoteCounter';
 import { PAY_KEYS } from './PayTechnicianDialog';
 import { WalletDayCard } from './Wallet';
 import { CashSlip, OfficeChangeDialog, SettlementDetails, SettlementLayout, claimTotals, expenseLines, hasSettlementDetails, useFolds, waitingAmounts, type Decision, type OfficeChange } from './CashExpenses';
@@ -112,13 +113,16 @@ export function DailyDesk() {
           total={claims.data?.meta.pending_amount}
           empty="No claims are waiting."
           loading={claims.isLoading}
-          more={{ to: '/accounts/expense-claims', label: claimCount > SHOWN ? `See all ${claimCount}` : 'All claims' }}
+          more={{ to: '/accounts/expense-claims', label: claimCount > SHOWN ? `See all ${claimCount}` : 'All claims', newTab: true }}
         >
           {claims.data?.data.map((c) => (
             <li key={c.id} className="flex items-center gap-3 px-4 py-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-slate-900">
-                  {c.user?.name} · <span className="tabular-nums">{money(c.amount)}</span>
+                  <Link to={`/accounts/expense-claims?claim=${c.id}&status=all`} target="_blank" rel="noopener noreferrer" title="Open the claim in a new tab" className="hover:text-brand-700 hover:underline">
+                    {c.user?.name} · <span className="tabular-nums">{money(c.amount)}</span>
+                    <ExternalLink className="ml-1 inline h-3 w-3 text-slate-400" aria-hidden />
+                  </Link>
                 </p>
                 <p className="truncate text-xs text-slate-500">
                   {[c.category?.name, date(c.claim_date)].filter(Boolean).join(' · ')}
@@ -149,7 +153,7 @@ export function DailyDesk() {
 }
 
 function DeskCard({ icon, title, count, total, empty, loading, more, children }: {
-  icon: React.ReactNode; title: string; count: number; total?: number; empty: string; loading: boolean; more: { to: string; label: string }; children: React.ReactNode;
+  icon: React.ReactNode; title: string; count: number; total?: number; empty: string; loading: boolean; more: { to: string; label: string; newTab?: boolean }; children: React.ReactNode;
 }) {
   return (
     <div className={cn('overflow-hidden rounded-2xl border bg-white shadow-card', count ? 'border-amber-300' : 'border-slate-200')}>
@@ -160,8 +164,8 @@ function DeskCard({ icon, title, count, total, empty, loading, more, children }:
           {count > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-amber-900">{count}</span>}
           {!!total && <span className="hidden font-medium tabular-nums text-slate-600 sm:inline">{money(total)}</span>}
         </h2>
-        <Link to={more.to} className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-brand-700 hover:underline">
-          {more.label} <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+        <Link to={more.to} {...(more.newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})} className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-brand-700 hover:underline">
+          {more.label} {more.newTab ? <ExternalLink className="ml-0.5 h-3 w-3" aria-hidden /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden />}
         </Link>
       </div>
       {loading ? (
@@ -305,6 +309,11 @@ export function TakeCashDialog({ close: given, later, onClose }: { close: CashCl
               </Button>
             )}
             {close.technician_remarks && <p className="text-sm text-slate-600">Technician’s note: “{close.technician_remarks}”</p>}
+            {!!summary.data?.after_close && (
+              <p className="rounded-lg bg-sky-50 p-3 text-sm text-sky-900">
+                They collected another <strong>{money(summary.data.after_close)}</strong> after handing over. Don’t count it here: it comes with their next handover.
+              </p>
+            )}
             <WalletDayCard wallet={summary.data?.wallet} />
           </>
         }
@@ -325,6 +334,7 @@ export function TakeCashDialog({ close: given, later, onClose }: { close: CashCl
             <Field label="How much did you count?" required error={fieldError(m.error, 'amount_verified')}>
               <Input inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value.replace(/[^\d.]/g, ''))} autoFocus className="h-11 text-lg tabular-nums" />
             </Field>
+            <NoteCounter cheques={close.total_cheque_collected} onUse={setCounted} />
             {diff !== 0 && !undecided && (
               <>
                 <p className={cn('rounded-lg p-3 text-sm', diff < 0 ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900')}>

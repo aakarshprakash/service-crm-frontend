@@ -196,8 +196,8 @@ const ACTIONS = 'col-span-2 flex items-center justify-end gap-1 empty:hidden sm:
  * Which sections of the popup are open. Held by the screen that owns the popup, because the popup is taken down
  * while an expense is decided or edited, and what was open should still be open afterwards.
  */
-export function useFolds() {
-  const [chosen, setChosen] = useState<Record<string, boolean>>({});
+export function useFolds(open: string[] = []) {
+  const [chosen, setChosen] = useState<Record<string, boolean>>(() => Object.fromEntries(open.map((id) => [id, true])));
   return { chosen, set: (id: string, open: boolean) => setChosen((s) => ({ ...s, [id]: open })) };
 }
 
@@ -329,6 +329,7 @@ function ClaimRow({ claim: c, target, onDecide, onRevert }: { claim: Claim; targ
             </span>
           )}
           {c.call_id && <NewTab to={c.job_id ? `/jobs/${c.job_id}` : null}>{c.call_id}</NewTab>}
+          <NewTab to={`/accounts/expense-claims?claim=${c.id}&status=all`}>Open claim</NewTab>
           {c.receipt_url ? (
             <a href={c.receipt_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline">
               <ImageIcon className="h-3 w-3" aria-hidden /> Receipt

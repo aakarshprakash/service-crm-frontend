@@ -943,6 +943,8 @@ export interface CashSummary {
   wallet?: WalletDay | null;
   expected_in_hand: number;
   pending_dates: string[];
+  /** Cash and cheques taken after the day was handed over: they go on the next hand-over. */
+  after_close?: number;
   payments: {
     id: number;
     receipt_number: string | null;
