@@ -15,7 +15,7 @@ import { unitLabel, type InventoryItem, type Invoice, type Job, type Payment, ty
 import { ModelField } from '@/pages/customers/CustomerForm';
 import { Badge, Button, Card, Combobox, ConfirmDialog, DataTable, DefinitionList, Field, Input, Modal, QueryState, Select, Spinner, Tabs, Textarea, toast } from '@/components/ui';
 import { MapEmbed, MethodLabel, PriorityBadge, StatusBadge } from '@/components/domain';
-import { RecordPayment } from '@/pages/invoices/InvoiceDetail';
+import { RecordPayment } from '@/pages/invoices/PaymentDialogs';
 import { Hint } from '@/components/tutorial';
 import { SignaturePad } from '@/components/SignaturePad';
 
@@ -70,7 +70,7 @@ export default function TechJobDetail() {
           )}
 
           {starting && <StartServiceDialog job={job} onClose={() => setStarting(false)} />}
-          {collecting && job.invoice && <RecordPayment invoice={job.invoice} open technician onClose={() => { setCollecting(false); q.refetch(); }} />}
+          {collecting && job.invoice && <RecordPayment invoice={job.invoice} technician onClose={() => { setCollecting(false); q.refetch(); }} />}
         </div>
       )}
     </QueryState>
@@ -678,7 +678,7 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
     assisted_staff_id: '',
     labour_charge: '',
     spare_charge: toMajor(usageTotal),
-    payment_method: 'cash',
+    payment_method: '', // chosen each time: starting on cash recorded UPI payments as cash
     amount_collected: '',
     payment_reference: '',
   });
@@ -832,7 +832,7 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
                 ))}
               </div>
               <p className="mt-1 text-xs text-slate-500">
-                {form.payment_method === 'credit' ? t('job.creditHint') : form.payment_method === 'online' ? t('job.onlineHint') : t('job.collectNote')}
+                {!form.payment_method ? t('job.choosePayment') : form.payment_method === 'credit' ? t('job.creditHint') : form.payment_method === 'online' ? t('job.onlineHint') : t('job.collectNote')}
               </p>
             </Field>
             {collects && (
@@ -881,7 +881,7 @@ function SummaryTab({ job, visit, onCompleted }: { job: Job; visit: Visit; onCom
           block
           text={form.status === 'completed' ? t('job.completeHint') : form.status === 'pending' ? t('job.pendingHint') : form.status === 'part_pending' ? t('job.partPendingHint') : t('job.cancelHint')}
         >
-          <Button size="lg" className="w-full" variant={form.status === 'cancelled' ? 'danger' : 'primary'} icon={<CheckCircle2 className="h-5 w-5" />} onClick={() => setConfirming(true)}>
+          <Button size="lg" className="w-full" variant={form.status === 'cancelled' ? 'danger' : 'primary'} icon={<CheckCircle2 className="h-5 w-5" />} disabled={due > 0 && !form.payment_method} onClick={() => setConfirming(true)}>
             {form.status === 'completed' ? t('job.saveInvoice') : form.status === 'pending' ? t('job.savePending') : form.status === 'part_pending' ? t('job.savePartPending') : t('job.cancelJob')}
           </Button>
         </Hint>

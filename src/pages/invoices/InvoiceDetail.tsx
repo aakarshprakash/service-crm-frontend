@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Copy, Download, HandCoins, Pencil, QrCode, ReceiptText, Send } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Copy, Download, HandCoins, Pencil, QrCode, ReceiptText, Send } from 'lucide-react';
 import { UpiQrDialog } from '@/components/upi';
 import { api, download, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
-import { fieldError, useApiMutation, useLookups } from '@/lib/hooks';
-import { date, dateTime, money, qty, toMajor, toMinor } from '@/lib/format';
+import { useApiMutation, useLookups } from '@/lib/hooks';
+import { date, dateTime, money, qty } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { Invoice } from '@/lib/types';
-import { Badge, Button, Card, DataTable, Field, Input, Modal, PageHeader, QueryState, Select, Textarea, toast } from '@/components/ui';
+import type { Invoice, Payment } from '@/lib/types';
+import { Badge, Button, Card, DataTable, Modal, PageHeader, QueryState, toast } from '@/components/ui';
 import { MethodLabel, StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
 import { HardDeleteButton, useHardDelete } from '@/components/HardDelete';
+import { ChangeInvoiceDate, CorrectPayment, RecordPayment } from './PaymentDialogs';
 
 export default function InvoiceDetail() {
   const { id } = useParams();
@@ -21,6 +22,8 @@ export default function InvoiceDetail() {
   const hardDelete = useHardDelete();
   const q = useQuery({ queryKey: ['invoice', id], queryFn: () => api.get<Envelope<Invoice>>(`/invoices/${id}`).then((r) => r.data) });
   const [paying, setPaying] = useState(false);
+  const [correcting, setCorrecting] = useState<Payment | null>(null);
+  const [changingDate, setChangingDate] = useState(false);
   const [showUpi, setShowUpi] = useState(false);
   const [changingType, setChangingType] = useState(false);
   const { data: lookups } = useLookups();
@@ -52,6 +55,13 @@ export default function InvoiceDetail() {
             actions={
               <>
                 {inv.source === 'walk_in' && <HardDeleteButton type="invoice" id={inv.id} label="Delete bill" onDeleted={() => navigate('/invoices', { replace: true })} />}
+                {lookups?.invoice_edit && can('invoices.edit') && (
+                  <Hint text="Move this bill to another day. The lines and payments stay as they are.">
+                    <Button variant="secondary" icon={<CalendarDays className="h-4 w-4" />} onClick={() => setChangingDate(true)}>
+                      Change date
+                    </Button>
+                  </Hint>
+                )}
                 {lookups?.invoice_edit && can('invoices.edit') && (
                   <Hint text="Change the date, lines, discount or note of this bill. Switched on by an admin in Settings → Preferences.">
                     <Button variant="secondary" icon={<Pencil className="h-4 w-4" />} onClick={() => navigate(`/invoices/${inv.id}/edit`)}>
@@ -191,9 +201,19 @@ export default function InvoiceDetail() {
                     { key: 'method', header: 'Method', render: (p) => <MethodLabel method={p.method} /> },
                     { key: 'ref', header: 'Reference', hideOnMobile: true, render: (p) => p.reference_no ?? '—' },
                     { key: 'receipt', header: 'Receipt', render: (p) => p.receipt_number ?? '—' },
-                    { key: 'by', header: 'Collected by', hideOnMobile: true, render: (p) => p.collector?.name ?? 'Office' },
+                    { key: 'by', header: 'Collected by', hideOnMobile: true, render: (p) => (
+                      <div>
+                        <p>{p.collector?.name ?? (p.method === 'online' ? 'Online' : 'Office')}</p>
+                        {p.enterer && p.enterer.id !== p.collector?.id && <p className="text-xs text-slate-500">Entered by {p.enterer.name}</p>}
+                      </div>
+                    ) },
                     { key: 'status', header: 'Status', render: (p) => <StatusBadge status={p.status} /> },
                     { key: 'amt', header: 'Amount', render: (p) => money(p.amount), className: 'text-right tabular-nums', headerClassName: 'text-right' },
+                    ...(can('payments.edit') ? [{ key: 'edit', header: '', className: 'text-right', render: (p: Payment) => p.status === 'success' && p.method !== 'online' && (
+                      <Button size="sm" variant="ghost" icon={<Pencil className="h-4 w-4" />} aria-label={`Correct receipt ${p.receipt_number ?? ''}`} onClick={() => setCorrecting(p)}>
+                        Correct
+                      </Button>
+                    ) }] : []),
                     ...(hardDelete ? [{ key: 'del', header: '', className: 'text-right', render: (p: { id: number }) => <HardDeleteButton compact type="payment" id={p.id} label="Delete receipt permanently" /> }] : []),
                   ]}
                 />
@@ -218,7 +238,9 @@ export default function InvoiceDetail() {
             </div>
           </div>
           {changingType && <ChangeBillType invoice={inv} onClose={() => setChangingType(false)} />}
-          <RecordPayment invoice={inv} open={paying} onClose={() => setPaying(false)} technician={user?.role === 'technician'} />
+          {paying && <RecordPayment invoice={inv} onClose={() => setPaying(false)} technician={user?.role === 'technician'} />}
+          {correcting && <CorrectPayment invoiceId={inv.id} payment={correcting} onClose={() => setCorrecting(null)} />}
+          {changingDate && <ChangeInvoiceDate invoice={inv} onClose={() => setChangingDate(false)} />}
           <UpiQrDialog open={showUpi} onClose={() => setShowUpi(false)} amount={inv.balance_amount} note={`Invoice ${inv.invoice_number}`} branchId={inv.branch?.id} />
         </>
       )}
@@ -368,68 +390,5 @@ function Tot({ k, v, bold, red }: { k: string; v: number; bold?: boolean; red?: 
       </td>
       <td className={`px-5 py-1.5 text-right tabular-nums ${bold ? 'font-semibold text-slate-900' : ''} ${red ? 'text-red-700' : ''}`}>{money(v)}</td>
     </tr>
-  );
-}
-
-/** Offline collection: cash / UPI / cheque / bank transfer, with receipt number generated server-side. */
-export function RecordPayment({ invoice, open, onClose, technician }: { invoice: Invoice; open: boolean; onClose: () => void; technician?: boolean }) {
-  const [form, setForm] = useState({ amount: toMajor(invoice.balance_amount), method: 'cash', reference_no: '', remarks: '' });
-  const needsRef = form.method !== 'cash';
-  const m = useApiMutation(
-    () =>
-      api.post(technician ? `/invoices/${invoice.id}/collect` : `/invoices/${invoice.id}/pay`, {
-        amount: toMinor(form.amount),
-        method: form.method,
-        reference_no: form.reference_no || null,
-        remarks: form.remarks || null,
-      }),
-    { invalidate: [['invoice', String(invoice.id)], ['invoices'], ['job'], ['tech-job']], toastValidation: false, onSuccess: onClose },
-  );
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Record payment"
-      description={`Balance due ${money(invoice.balance_amount)}. A receipt number is generated automatically.`}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button loading={m.isPending} onClick={() => m.mutate(undefined)}>
-            Save payment
-          </Button>
-        </>
-      }
-    >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Amount" required error={fieldError(m.error, 'amount')}>
-          <Input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/[^\d.]/g, '') })} />
-        </Field>
-        <Field label="Method" required error={fieldError(m.error, 'method')}>
-          <Select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
-            <option value="cash">Cash</option>
-            <option value="upi">UPI</option>
-            <option value="cheque">Cheque</option>
-            <option value="bank_transfer">Bank transfer</option>
-          </Select>
-        </Field>
-        {needsRef && (
-          <Field
-            label={form.method === 'cheque' ? 'Cheque number' : form.method === 'upi' ? 'UPI transaction ref. (optional)' : 'Bank reference / UTR'}
-            required={form.method !== 'upi'}
-            className="sm:col-span-2"
-            error={fieldError(m.error, 'reference_no')}
-          >
-            <Input value={form.reference_no} onChange={(e) => setForm({ ...form, reference_no: e.target.value })} maxLength={100} />
-          </Field>
-        )}
-        {!technician && (
-          <Field label="Remarks" className="sm:col-span-2">
-            <Textarea rows={2} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} maxLength={500} />
-          </Field>
-        )}
-      </div>
-    </Modal>
   );
 }

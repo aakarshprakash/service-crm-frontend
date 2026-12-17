@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Package, PenLine, Wrench } from "lucide-react";
+import { ArrowLeft, MapPin, Package, PenLine, Wrench } from "lucide-react";
 import { UpiQrDialog } from "@/components/upi";
 import { api, ApiError, type Envelope, type Paginated } from "@/lib/api";
 import { useAuth } from "@/auth/AuthProvider";
@@ -22,6 +22,7 @@ import {
   toast,
 } from "@/components/ui";
 import { Hint } from "@/components/tutorial";
+import { billedVisit } from "./paymentDefaults";
 import { lineTaxes } from "@/pages/estimates/estimateParts";
 import {
   BillLines,
@@ -35,6 +36,9 @@ import { Choice, Payment, Summary, type Figures } from "./walkin/BillSide";
 /** A new customer typed on the bill: name and phone, the rest optional (as on the customer form). */
 const blankCustomer = { name: "", phone: "", address: "", city: "", pincode: "", state: "", gstin: "" };
 type CustomerDraft = typeof blankCustomer;
+
+/** What the company charges to inspect a job that goes no further for now. Editable on the bill. */
+const SITE_VISIT_CHARGE = "300";
 
 const blankService = (): BillLine => ({
   key: newLineKey(),
@@ -116,7 +120,10 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
   const [picking, setPicking] = useState(false);
   const [discount, setDiscount] = useState(start?.discount ? toMajor(start.discount) : "");
   const [notes, setNotes] = useState(invoice?.notes ?? "");
-  const [invoiceDate, setInvoiceDate] = useState(invoice ? calendarDay(invoice.generated_at) : "");
+  // A job's bill is dated the day its visit was closed, whatever the result; a counter bill, today.
+  const visitClosed = billedVisit(job?.visits)?.end_time;
+  const [invoiceDate, setInvoiceDate] = useState(() => (invoice ? calendarDay(invoice.generated_at) : visitClosed ? calendarDay(visitClosed) : today()));
+  const [paidOn, setPaidOn] = useState<string | null>(null); // null = follow the bill (see receivedOn)
   // Null: follow Settings until someone chooses. An edited bill keeps its own type ("Change GST" on the bill changes it).
   const [gstChoice, setGstChoice] = useState<boolean | null>(invoice ? !!invoice.is_gst : null);
   const [inclusiveChoice, setInclusiveChoice] = useState<boolean | null>(invoice ? invoice.prices_include_gst !== false : null);
@@ -124,13 +131,16 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
   const technician = job?.technician ?? null;
   const [forTechnician, setForTechnician] = useState(!!technician);
   // A job's bill is usually made after the visit, when nobody has paid the office yet; one the technician made, they were paid.
-  const [method, setMethod] = useState(job ? (technician ? "cash" : "credit") : "cash");
+  // How they paid the technician is always chosen: starting on cash recorded UPI payments as cash.
+  const [method, setMethod] = useState(job ? (technician ? "" : "credit") : "cash");
   const [paid, setPaid] = useState<string | null>(null); // null = follow the bill total
   const [reference, setReference] = useState("");
   const [showUpi, setShowUpi] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Money the technician took, or paid at the counter, is from the day of the bill; the office takes a job's money today.
+  const receivedOn = paidOn ?? (job && !(technician && forTechnician) ? today() : invoiceDate);
   const gstRegistered = !!billing?.gst_registered;
   // A job's bill starts from Settings → GST for job bills, a counter bill from the walk-in settings.
   const isGst = gstChoice ?? (job ? billing?.job_bills : billing?.walkin_bills) !== "non_gst";
@@ -161,6 +171,9 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
   const remove = (key: number) =>
     setLines((ls) => ls.filter((l) => l.key !== key));
   const addService = () => setLines((ls) => [...ls, blankService()]);
+  // Takes the place of the empty line the bill starts with.
+  const addSiteVisit = () =>
+    setLines((ls) => [...ls.filter((l) => l.item || l.description || l.unit_price), { ...blankService(), description: "Site visit charge", unit_price: SITE_VISIT_CHARGE }]);
   // A part not kept in stock: typed in by name and price, like an estimate line.
   const addTypedPart = (name: string) => {
     setLines((ls) => [...ls, { ...blankService(), type: "part", description: name }]);
@@ -225,6 +238,8 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
                 ),
           }),
           branch_id: branchId ? Number(branchId) : null,
+          invoice_date: invoiceDate,
+          paid_on: method !== "credit" && paidMinor > 0 ? receivedOn : null,
           items,
           discount: discountMinor || null,
           notes: notes.trim() || null,
@@ -251,6 +266,7 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
         "branch_id",
         "amount_paid",
         "invoice_date",
+        "paid_on",
         "for_technician",
       ];
       if (
@@ -315,76 +331,78 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
             onDraft={setNewCustomer}
             errorOf={f}
           />
-          {(gstRegistered || branches.length > 1 || editing) && (
-            <Card title="Bill settings">
-              <div className="space-y-4">
-                {editing && (
-                  <Field
-                    label="Invoice date"
-                    required
-                    error={f("invoice_date")}
-                    hint="Reports and the books show the bill on this day. A GST bill moved to another month changes that month’s GST figures."
+          <Card title="Bill settings">
+            <div className="space-y-4">
+              <Field
+                label="Invoice date"
+                required
+                error={f("invoice_date")}
+                hint={
+                  editing
+                    ? "Reports and the books show the bill on this day. A GST bill moved to another month changes that month’s GST figures."
+                    : visitClosed && invoiceDate === calendarDay(visitClosed)
+                      ? "The day the visit was closed. Change it if needed."
+                      : "Reports show the bill on this day."
+                }
+              >
+                <Input type="date" value={invoiceDate} max={today()} onChange={(e) => setInvoiceDate(e.target.value)} />
+              </Field>
+              {editing && gstRegistered && (
+                <p className="text-sm text-slate-600">
+                  {!isGst ? "Non-GST bill" : inclusive ? "GST bill, GST included in the prices" : "GST bill, GST added on top"}. Use “Change GST” on the invoice to change it.
+                </p>
+              )}
+              {gstRegistered && !editing && (
+                <Field
+                  label="Tax"
+                  error={f("is_gst") ?? f("prices_include_gst")}
+                  hint={taxHint(mode)}
+                >
+                  <Choice
+                    label="Bill type"
+                    value={isGst}
+                    onChange={setGstChoice}
+                    options={[
+                      [true, "GST bill"],
+                      [false, "Non-GST bill"],
+                    ]}
+                  />
+                  {isGst && (
+                    <div className="mt-2">
+                      <Choice
+                        label="How GST is counted"
+                        value={inclusive}
+                        onChange={setInclusiveChoice}
+                        options={[
+                          [false, "GST exclusive"],
+                          [true, "GST inclusive"],
+                        ]}
+                      />
+                    </div>
+                  )}
+                </Field>
+              )}
+              {branches.length > 1 && (
+                <Field
+                  label="Branch"
+                  error={f("branch_id")}
+                  hint="Parts are taken from this branch’s stock."
+                >
+                  <Select
+                    value={branchId}
+                    onChange={(e) => setBranchId(e.target.value)}
                   >
-                    <Input type="date" value={invoiceDate} max={today()} onChange={(e) => setInvoiceDate(e.target.value)} />
-                  </Field>
-                )}
-                {editing && gstRegistered && (
-                  <p className="text-sm text-slate-600">
-                    {!isGst ? "Non-GST bill" : inclusive ? "GST bill, GST included in the prices" : "GST bill, GST added on top"}. Use “Change GST” on the invoice to change it.
-                  </p>
-                )}
-                {gstRegistered && !editing && (
-                  <Field
-                    label="Tax"
-                    error={f("is_gst") ?? f("prices_include_gst")}
-                    hint={taxHint(mode)}
-                  >
-                    <Choice
-                      label="Bill type"
-                      value={isGst}
-                      onChange={setGstChoice}
-                      options={[
-                        [true, "GST bill"],
-                        [false, "Non-GST bill"],
-                      ]}
-                    />
-                    {isGst && (
-                      <div className="mt-2">
-                        <Choice
-                          label="How GST is counted"
-                          value={inclusive}
-                          onChange={setInclusiveChoice}
-                          options={[
-                            [false, "GST exclusive"],
-                            [true, "GST inclusive"],
-                          ]}
-                        />
-                      </div>
-                    )}
-                  </Field>
-                )}
-                {branches.length > 1 && (
-                  <Field
-                    label="Branch"
-                    error={f("branch_id")}
-                    hint="Parts are taken from this branch’s stock."
-                  >
-                    <Select
-                      value={branchId}
-                      onChange={(e) => setBranchId(e.target.value)}
-                    >
-                      <option value="">Default</option>
-                      {branches.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                )}
-              </div>
-            </Card>
-          )}
+                    <option value="">Default</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
+            </div>
+          </Card>
         </div>
 
         <Card
@@ -392,6 +410,13 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
           padded={false}
           actions={
             <>
+              {job && (
+                <Hint text="For a visit that was only an inspection, on a job that is open, pending or waiting for a part. The amount can be changed.">
+                  <Button size="sm" variant="secondary" icon={<MapPin className="h-4 w-4" />} onClick={addSiteVisit}>
+                    Site visit charge
+                  </Button>
+                </Hint>
+              )}
               <Button
                 size="sm"
                 variant="secondary"
@@ -530,10 +555,12 @@ export default function WalkInBill({ job, invoice, onDone }: { job?: Job; invoic
             balance={balance}
             reference={reference}
             onReference={setReference}
+            receivedOn={receivedOn}
+            onReceivedOn={setPaidOn}
             errorOf={f}
             onShowUpi={() => setShowUpi(true)}
             saving={saving}
-            canSubmit={lines.length > 0 && balance >= 0}
+            canSubmit={lines.length > 0 && balance >= 0 && !!method && !!invoiceDate && !!receivedOn}
           />
         )}
       </div>

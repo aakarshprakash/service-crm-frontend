@@ -201,6 +201,8 @@ export interface Payment {
   paid_at: string | null;
   remarks: string | null;
   collector?: Named | null;
+  /** Who typed it in; null on payments from before this was kept. */
+  enterer?: Named | null;
   cash_close_id: number | null;
 }
 

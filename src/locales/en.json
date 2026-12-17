@@ -322,6 +322,7 @@
     "payment": "Payment",
     "creditHint": "Nothing collected now. The amount goes to the customer’s outstanding ledger.",
     "onlineHint": "The customer gets a secure payment link by SMS / WhatsApp.",
+    "choosePayment": "Choose how the customer paid before you save.",
     "collectNote": "Record what you collected. Cash and cheques are handed over at the daily cash close.",
     "amountCollected": "Amount collected",
     "partialAllowed": "Partial payment allowed",

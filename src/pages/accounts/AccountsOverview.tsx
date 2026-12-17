@@ -9,7 +9,7 @@ import { date, money, moneyShort } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { DayBookRow, Invoice } from '@/lib/types';
 import { Button, Card, Modal, PageHeader, QueryState, SearchInput } from '@/components/ui';
-import { RecordPayment } from '@/pages/invoices/InvoiceDetail';
+import { RecordPayment } from '@/pages/invoices/PaymentDialogs';
 import { IncomeDialog } from '@/pages/expenses/IncomePage';
 import { ExpenseDialog } from '@/pages/expenses/ExpensesPage';
 import { MethodLabel } from '@/components/domain';
@@ -226,7 +226,6 @@ function PaymentPicker({ onClose }: { onClose: () => void }) {
     return (
       <RecordPayment
         invoice={picked}
-        open
         onClose={() => {
           qc.invalidateQueries({ queryKey: ['books'] });
           onClose();

@@ -5,7 +5,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Building2, ChevronDown, Ch
 import { api, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { useStaffOptions } from '@/lib/hooks';
-import { money, today } from '@/lib/format';
+import { date, money, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button, Input, QueryState, Select } from '@/components/ui';
 import { MethodLabel } from '@/components/domain';
@@ -15,7 +15,7 @@ import { OfficeCloseBand, type OfficeClose } from './OfficeDayClose';
 
 type Pair = { cash: number; bank: number };
 /** A payment on an invoice, or income received without one (income_id set, no invoice). */
-interface ReceiptLine { at: string | null; customer: string; phone: string | null; invoice_id: number | null; invoice_number: string | null; income_id: number | null; category: string | null; job: string | null; job_id?: number | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number }
+interface ReceiptLine { at: string | null; customer: string; phone: string | null; invoice_id: number | null; invoice_number: string | null; income_id: number | null; category: string | null; job: string | null; job_id?: number | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number; entered_on?: string | null; entered_by?: string | null }
 interface PaymentLine { expense_id: number; user_id?: number | null; user?: string | null; category: string; description: string | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number }
 interface Group<L> { party: string; kind?: 'staff' | 'office' | 'online'; user_id?: number | null; lines: L[]; cash: number; bank: number }
 /** Money moved between cash and the bank. A technician's bank deposit or a payment to them by UPI names the technician. */
@@ -202,6 +202,8 @@ function toBlocks(d: Day): Block[] {
           </Link>
         ),
         sub: joinParts([
+          // Not typed in on the day the money was received. First, so a long line never cuts it off.
+          l.entered_on ? <span className="text-amber-700">entered {date(l.entered_on)}{l.entered_by && ` by ${l.entered_by}`}</span> : null,
           l.phone,
           l.invoice_id && l.invoice_number ? <NewTabLink to={`/invoices/${l.invoice_id}`}>{l.invoice_number}</NewTabLink> : l.invoice_number ?? l.category,
           l.job_id && l.job ? <NewTabLink to={`/jobs/${l.job_id}`}>{l.job}</NewTabLink> : l.job,
