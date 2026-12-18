@@ -14,6 +14,7 @@ const statusTone: Record<string, 'slate' | 'blue' | 'amber' | 'green' | 'red' | 
   cancel_requested: 'red',
   completed: 'green',
   cancelled: 'slate',
+  rescheduled: 'blue',
   unpaid: 'red',
   partial: 'amber',
   paid: 'green',
@@ -30,6 +31,16 @@ const statusTone: Record<string, 'slate' | 'blue' | 'amber' | 'green' | 'red' | 
   queued: 'amber',
   success: 'green',
 };
+
+/** A job waiting for a technician. Blinks while `blink` is on (Settings → Preferences) and the job is still open. */
+export function UnassignedTag({ blink, className }: { blink?: boolean; className?: string }) {
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200', blink && 'motion-safe:animate-blink', className)}>
+      <span aria-hidden className="h-2 w-2 rounded-full bg-red-600" />
+      No technician
+    </span>
+  );
+}
 
 export function StatusBadge({ status }: { status: string }) {
   const { t } = useTranslation();

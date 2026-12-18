@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router';
 import { Store } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { useListQuery, useStaffOptions } from '@/lib/hooks';
-import { date, money } from '@/lib/format';
+import { date, money, today } from '@/lib/format';
 import type { Invoice } from '@/lib/types';
 import { Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchInput, Select, StatCard } from '@/components/ui';
 import { GstFilter, StatusBadge } from '@/components/domain';
@@ -15,6 +15,9 @@ export default function InvoicesPage() {
   const { data: techs } = useStaffOptions('technician');
   const f = list.filters;
   const totals = list.data?.meta.totals as { total: number; paid: number; balance: number } | undefined;
+
+  // No day is chosen to start with, so older unpaid bills stay in view.
+  const days: [string, string, string][] = [['All', '', ''], ['Today', today(), today()], ['Yesterday', today(-1), today(-1)], ['This month', `${today().slice(0, 7)}-01`, today()]];
 
   return (
     <>
@@ -37,6 +40,16 @@ export default function InvoicesPage() {
         <StatCard label="Balance due" value={money(totals?.balance ?? 0)} tone={totals?.balance ? 'red' : 'slate'} />
       </div>
       <Card padded={false}>
+        <div className="flex flex-wrap gap-2 px-4 pt-4" role="group" aria-label="Invoice date">
+          {days.map(([label, from, to]) => {
+            const on = (f.from ?? '') === from && (f.to ?? '') === to;
+            return (
+              <Button key={label} size="sm" variant={on ? 'primary' : 'secondary'} aria-pressed={on} onClick={() => list.setFilters({ from, to })}>
+                {label}
+              </Button>
+            );
+          })}
+        </div>
         <FilterBar>
           <SearchInput value={f.search ?? ''} onChange={(v) => list.setFilter('search', v)} placeholder="Invoice no., call ID, customer or phone" className="sm:w-72" />
           <Select value={f.payment_status ?? ''} onChange={(e) => list.setFilter('payment_status', e.target.value)} className="sm:w-40" aria-label="Payment status">

@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import type { ExpenseClaim } from '@/lib/types';
 import { Avatar, Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, Pagination, Select, SegmentTick, segmentFocus, segmentItem, segmentTrack } from '@/components/ui';
 import { ApproveGroupDialog, DecideDialog, EditClaimDialog, RevertClaimDialog } from './claimDialogs';
+import { WalletNote, cashPart } from './WalletNote';
 
 type Status = 'pending' | 'approved' | 'rejected' | 'all';
 type Totals = Record<Exclude<Status, 'all'>, { count: number; amount: number }>;
@@ -177,6 +178,7 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
                     )}
                   </p>
                   {c.description && <p className="max-w-xs truncate text-xs text-slate-500">{c.description}</p>}
+                  <WalletNote claim={c} />
                   {c.decision_note && <p className={cn('max-w-xs truncate text-xs', c.status === 'rejected' ? 'text-red-700' : 'text-slate-500')}>{c.status === 'rejected' ? 'Rejected: ' : 'Note: '}{c.decision_note}</p>}
                   {c.status !== 'pending' && c.decider && (
                     <p className="text-xs text-slate-400">
@@ -221,7 +223,8 @@ export function ClaimsPanel({ technicians = false }: { technicians?: boolean }) 
 
 /** For a technician's expense, the handover it was taken off (or that it is still to come). */
 function Handover({ claim }: { claim: ExpenseClaim }) {
-  if (claim.paid_from === 'own_money') return null;
+  // Paid entirely from the office wallet, it is on no handover.
+  if (claim.paid_from === 'own_money' || !cashPart(claim)) return null;
   return (
     <span className="block text-xs text-slate-500">
       Off the{' '}
@@ -329,6 +332,7 @@ function PersonGroups({ claims, loading, onDecide, onApproveAll, onRevert, onEdi
                       )}
                     </p>
                     {c.description && <p className="truncate text-xs text-slate-500">{c.description}</p>}
+                    <WalletNote claim={c} />
                   </div>
                   {c.receipt_url && (
                     <a href={c.receipt_url} target="_blank" rel="noopener noreferrer" className="hidden items-center gap-1 text-xs text-brand-700 hover:underline sm:inline-flex">

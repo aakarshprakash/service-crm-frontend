@@ -5,7 +5,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Building2, ChevronDown, Ch
 import { api, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { useStaffOptions } from '@/lib/hooks';
-import { money, today } from '@/lib/format';
+import { date, money, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button, Input, QueryState, Select } from '@/components/ui';
 import { MethodLabel } from '@/components/domain';
@@ -15,8 +15,8 @@ import { OfficeCloseBand, type OfficeClose } from './OfficeDayClose';
 
 type Pair = { cash: number; bank: number };
 /** A payment on an invoice, or income received without one (income_id set, no invoice). */
-interface ReceiptLine { at: string | null; customer: string; phone: string | null; invoice_id: number | null; invoice_number: string | null; income_id: number | null; category: string | null; job: string | null; job_id?: number | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number }
-interface PaymentLine { expense_id: number; user_id?: number | null; user?: string | null; category: string; description: string | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number }
+interface ReceiptLine { at: string | null; customer: string; phone: string | null; invoice_id: number | null; invoice_number: string | null; income_id: number | null; category: string | null; job: string | null; job_id?: number | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number; entered_on?: string | null; entered_by?: string | null }
+interface PaymentLine { expense_id: number; /** The staff claim it was approved from. */ claim_id?: number | null; user_id?: number | null; user?: string | null; category: string; description: string | null; ref: string | null; method: string; book: 'cash' | 'bank'; amount: number }
 interface Group<L> { party: string; kind?: 'staff' | 'office' | 'online'; user_id?: number | null; lines: L[]; cash: number; bank: number }
 /** Money moved between cash and the bank. A technician's bank deposit or a payment to them by UPI names the technician. */
 interface Contra { transfer_id: number | null; technician_id?: number | null; technician?: string | null; particulars: string; ref: string | null; cash_in: number; bank_in: number; cash_out: number; bank_out: number }
@@ -27,7 +27,9 @@ interface Adjustment { particulars: string; cash_in: number; cash_out: number }
 interface Handover { technician_id: number; technician: string; amount: number }
 /** Cash the office paid a technician from the drawer. It goes on their balance, so it changes no total either. */
 interface Advance { technician_id: number; technician: string; amount: number; note: string | null }
-/** Where the cash is at this moment: the office drawer and what each technician still holds. */
+/** Cash put in a technician's office wallet from the drawer, or given back to it. It changes no total either. */
+interface WalletMove { type: 'topup' | 'return'; technician_id: number; technician: string; amount: number; note: string | null }
+/** Where the cash is at this moment: the office drawer, what each technician still holds, and their office wallets. */
 interface CashNow {
   date: string;
   office: number | null;
@@ -36,6 +38,8 @@ interface CashNow {
   needs_opening: boolean;
   technicians: { id: number; name: string; amount: number }[];
   with_technicians: number;
+  wallets?: { id: number; name: string; amount: number }[];
+  in_wallets?: number;
 }
 interface Day {
   date: string;
@@ -46,6 +50,7 @@ interface Day {
   adjustments: Adjustment[];
   handovers?: Handover[];
   advances?: Advance[];
+  wallet?: WalletMove[];
   totals: Totals;
   closing: Pair;
   empty: boolean;
@@ -177,7 +182,10 @@ function joinParts(parts: ReactNode[]): ReactNode {
 /** One line of the book. A line can sit in any of the four columns; a bank move fills one Received and one Paid. */
 interface Row { key: string; dir: 'in' | 'out' | 'move'; main: ReactNode; sub: ReactNode; method: string | null; inCash: number; inBank: number; outCash: number; outBank: number }
 /** Everything for one person or source, the way the paper book writes "From Anwar …" then "To Anwar …". */
-interface Block { key: string; name: string; note?: string; rank: number; rows: Row[]; userId?: number; handed?: number; advanced?: Advance[] }
+interface Block { key: string; name: string; note?: string; rank: number; rows: Row[]; userId?: number; handed?: number; advanced?: Advance[]; wallet?: WalletMove[] }
+
+/** One claim on the claims page, whatever was decided on it. */
+const claimLink = (id: number) => `/accounts/expense-claims?claim=${id}&status=all`;
 
 function toBlocks(d: Day): Block[] {
   const blocks = new Map<string, Block>();
@@ -202,6 +210,8 @@ function toBlocks(d: Day): Block[] {
           </Link>
         ),
         sub: joinParts([
+          // Not typed in on the day the money was received. First, so a long line never cuts it off.
+          l.entered_on ? <span className="text-amber-700">entered {date(l.entered_on)}{l.entered_by && ` by ${l.entered_by}`}</span> : null,
           l.phone,
           l.invoice_id && l.invoice_number ? <NewTabLink to={`/invoices/${l.invoice_id}`}>{l.invoice_number}</NewTabLink> : l.invoice_number ?? l.category,
           l.job_id && l.job ? <NewTabLink to={`/jobs/${l.job_id}`}>{l.job}</NewTabLink> : l.job,
@@ -222,7 +232,7 @@ function toBlocks(d: Day): Block[] {
         key: `exp-${l.expense_id}`,
         dir: 'out',
         main: <span className="font-medium text-slate-900">{l.category}</span>,
-        sub: [l.description, l.ref].filter(Boolean).join(', '),
+        sub: joinParts([l.description, l.ref, l.claim_id ? <NewTabLink to={claimLink(l.claim_id)}>View claim</NewTabLink> : null]),
         method: l.book === 'bank' ? l.method : null,
         inCash: 0,
         inBank: 0,
@@ -240,6 +250,10 @@ function toBlocks(d: Day): Block[] {
   for (const a of d.advances ?? []) {
     const b = person(a.technician_id, a.technician, 0);
     (b.advanced ??= []).push(a);
+  }
+  for (const w of d.wallet ?? []) {
+    const b = person(w.technician_id, w.technician, 0);
+    (b.wallet ??= []).push(w);
   }
 
   const move = (t: Contra, i: number): Row => ({
@@ -309,7 +323,7 @@ function DayPage({ d, now, tech, onAll }: { d: Day; now?: CashNow; tech: { id: n
   const moved = tech ? 0 : d.transfers.reduce((a, t) => a + t.cash_in + t.bank_in, 0);
   // The forms open over the register, dated the day on screen; saving refreshes this page.
   const [adding, setAdding] = useState<'income' | 'expense' | null>(null);
-  const empty = tech ? !blocks.length : d.empty && !d.handovers?.length && !d.advances?.length;
+  const empty = tech ? !blocks.length : d.empty && !d.handovers?.length && !d.advances?.length && !d.wallet?.length;
   const holds = tech && now ? now.technicians.find((t) => t.id === tech.id)?.amount ?? 0 : null;
 
   return (
@@ -445,6 +459,12 @@ function DayPage({ d, now, tech, onAll }: { d: Day; now?: CashNow; tech: { id: n
               {b.advanced?.map((a, i) => (
                 <InfoLine key={`adv-${i}`} icon={<Wallet className="h-3.5 w-3.5 shrink-0 text-brand-500" aria-hidden />}>
                   Paid {money(a.amount)} in cash by the office{a.note ? `: ${a.note}` : ''}
+                </InfoLine>
+              ))}
+              {b.wallet?.map((w, i) => (
+                <InfoLine key={`wal-${i}`} icon={<Wallet className="h-3.5 w-3.5 shrink-0 text-violet-500" aria-hidden />}>
+                  {w.type === 'topup' ? `${money(w.amount)} in cash added to their office wallet` : `${money(w.amount)} in cash given back from their office wallet`}
+                  {w.note ? `: ${w.note}` : ''}
                 </InfoLine>
               ))}
               {!!b.handed && <InfoLine icon={<HandCoins className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />}>Handed {money(b.handed)} in cash to the office</InfoLine>}
@@ -592,7 +612,7 @@ function WhereTheCashIs({ now }: { now: CashNow }) {
   return (
     <section aria-label="Where the cash is right now" className="border-t border-slate-200 bg-slate-50 px-4 py-3 print:hidden">
       <h3 className="text-sm font-semibold text-navy-900">Where the cash is right now</h3>
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      <div className={cn('mt-2 grid gap-2 sm:grid-cols-2', !!now.in_wallets && 'lg:grid-cols-3')}>
         <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
           <p className="flex items-center gap-2 text-sm text-slate-600"><Building2 className="h-4 w-4 text-slate-400" aria-hidden /> In the office</p>
           <p className="text-lg font-bold tabular-nums text-navy-900">{now.office === null ? 'Not counted yet' : money(now.office)}</p>
@@ -632,6 +652,16 @@ function WhereTheCashIs({ now }: { now: CashNow }) {
             <p className="text-xs text-slate-500">Everything collected has been handed over.</p>
           )}
         </div>
+        {!!now.in_wallets && (
+          <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+            <p className="flex items-center gap-2 text-sm text-slate-600"><Wallet className="h-4 w-4 text-slate-400" aria-hidden /> In office wallets</p>
+            <p className="text-lg font-bold tabular-nums text-navy-900">{money(now.in_wallets)}</p>
+            <p className="text-xs text-slate-500">Given to technicians only for expenses. Not handed over with their collections.</p>
+            <Link to="/accounts/cash-close?tab=wallets" className="text-xs font-medium text-brand-700 hover:underline">
+              See {now.wallets?.length === 1 ? `${now.wallets[0]!.name}’s wallet` : `all ${now.wallets?.length ?? ''} wallets`}
+            </Link>
+          </div>
+        )}
       </div>
     </section>
   );

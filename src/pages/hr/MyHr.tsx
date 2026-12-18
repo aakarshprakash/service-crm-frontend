@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { CalendarPlus, ChevronLeft, ChevronRight, Download, LogIn, LogOut } from 'lucide-react';
+import { CalendarPlus, ChevronLeft, ChevronRight, Download, HandCoins, LogIn, LogOut } from 'lucide-react';
 import { api, download, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useLookups } from '@/lib/hooks';
-import { date, money, time, today } from '@/lib/format';
+import { date, money, time, today, toMinor } from '@/lib/format';
 import { cn, getPosition } from '@/lib/utils';
-import type { AttendanceDay, AttendanceSummary, LeaveBalance, LeaveRequest, Payslip } from '@/lib/types';
+import type { AttendanceDay, AttendanceSummary, LeaveBalance, LeaveRequest, Payslip, SalaryAdvance } from '@/lib/types';
 import { Badge, Button, Card, Checkbox, EmptyState, Field, Input, Modal, PageHeader, QueryState, Select, Textarea, toast } from '@/components/ui';
 import { LEAVE_TONE } from './LeaveRequests';
+import { decimal } from './employeeParts';
+import { ADVANCE_TONE } from './SalaryAdvancesPage';
 import { STATUS_STYLE, hours, monthName, num, thisMonth } from './hrParts';
 
 /** Self service for every staff member: punch, my attendance, leave and payslips. */
@@ -25,6 +27,7 @@ export default function MyHr() {
           <MyPayslips />
         </div>
         <div className="space-y-6 lg:col-span-2">
+          <MyAdvances />
           <MyLeave />
         </div>
       </div>
@@ -260,6 +263,109 @@ function ApplyLeave({ onClose }: { onClose: () => void }) {
           {e('half_day') && <p className="text-xs text-red-600">{e('half_day')}</p>}
         </div>
         <Field label={t('myhr.reason')} className="sm:col-span-2" error={e('reason')}>
+          <Textarea rows={2} maxLength={500} value={form.reason} onChange={(ev) => setForm({ ...form, reason: ev.target.value })} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+function MyAdvances() {
+  const { t } = useTranslation();
+  const q = useQuery({ queryKey: ['my-advances'], queryFn: () => api.get<{ data: SalaryAdvance[]; meta: { outstanding: number; can_request: boolean } }>('/my/salary-advances') });
+  const [asking, setAsking] = useState(false);
+  const cancel = useApiMutation((id: number) => api.post(`/my/salary-advances/${id}/cancel`), { invalidate: [['my-advances']] });
+  const d = q.data;
+  return (
+    <Card
+      title={t('myhr.advances')}
+      actions={
+        <Button size="sm" icon={<HandCoins className="h-4 w-4" />} disabled={!d?.meta.can_request} onClick={() => setAsking(true)}>
+          {t('myhr.advanceAsk')}
+        </Button>
+      }
+    >
+      <QueryState loading={q.isLoading} error={q.error}>
+        {d && (
+          <div className="space-y-3">
+            {d.meta.outstanding > 0 && (
+              <div className="flex items-center justify-between rounded-lg bg-slate-50 p-3">
+                <span className="text-sm text-slate-600">{t('myhr.advanceOwed')}</span>
+                <span className="text-lg font-semibold tabular-nums">{money(d.meta.outstanding)}</span>
+              </div>
+            )}
+            {!d.data.length ? (
+              <p className="text-sm text-slate-500">{t('myhr.advanceNone')}</p>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {d.data.map((a) => (
+                  <li key={a.id} className="flex items-start justify-between gap-2 py-2.5 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium tabular-nums text-slate-900">{money(a.amount || a.requested_amount)}</p>
+                      <p className="text-xs text-slate-500">
+                        {date(a.created_at)}
+                        {a.reason && ` · ${a.reason}`}
+                      </p>
+                      {a.amount > 0 && a.amount !== a.requested_amount && <p className="text-xs text-slate-500">{t('myhr.advanceAsked', { amount: money(a.requested_amount) })}</p>}
+                      {(a.status === 'paid' || a.status === 'approved') && a.recover_from && <p className="text-xs text-slate-500">{t('myhr.advanceEach', { amount: money(a.monthly_amount), month: monthName(a.recover_from) })}</p>}
+                      {a.decision_note && <p className="text-xs text-slate-500">“{a.decision_note}”</p>}
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <Badge tone={ADVANCE_TONE[a.status]}>{t(`myhr.advanceStatus.${a.status}`)}</Badge>
+                      {a.status === 'requested' && (
+                        <button type="button" className="text-xs text-red-600 hover:underline" onClick={() => cancel.mutate(a.id)}>
+                          {t('action.cancel')}
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </QueryState>
+      {asking && <AskAdvance onClose={() => setAsking(false)} />}
+    </Card>
+  );
+}
+
+function AskAdvance({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const [form, setForm] = useState({ amount: '', reason: '', months: '1' });
+  const m = useApiMutation(() => api.post('/my/salary-advances', { amount: toMinor(form.amount), reason: form.reason.trim(), months: Number(form.months) }), { invalidate: [['my-advances']], toastValidation: false, onSuccess: onClose });
+  const e = (n: string) => fieldError(m.error, n);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={t('myhr.advances')}
+      description={t('myhr.advanceHint')}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t('action.cancel')}
+          </Button>
+          <Button loading={m.isPending} disabled={!toMinor(form.amount) || !form.reason.trim()} onClick={() => m.mutate(undefined)}>
+            {t('myhr.sendRequest')}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={t('myhr.advanceAmount')} required error={e('amount')}>
+          <Input inputMode="decimal" value={form.amount} onChange={(ev) => setForm({ ...form, amount: decimal(ev.target.value) })} />
+        </Field>
+        <Field label={t('myhr.advanceMonths')} error={e('months')}>
+          <Select value={form.months} onChange={(ev) => setForm({ ...form, months: ev.target.value })}>
+            {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                {t('myhr.advanceMonthsN', { count: n })}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label={t('myhr.advanceReason')} required className="sm:col-span-2" error={e('reason')}>
           <Textarea rows={2} maxLength={500} value={form.reason} onChange={(ev) => setForm({ ...form, reason: ev.target.value })} />
         </Field>
       </div>

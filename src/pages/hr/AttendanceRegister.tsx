@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, FileBarChart } from 'lucide-react';
@@ -17,7 +17,9 @@ interface Register { month: string; dates: string[]; rows: { user: { id: number;
 export default function AttendanceRegister() {
   const { t } = useTranslation();
   const { can } = useAuth();
-  const [month, setMonth] = useState(thisMonth());
+  const [params] = useSearchParams();
+  const asked = params.get('month') ?? '';
+  const [month, setMonth] = useState(/^\d{4}-\d{2}$/.test(asked) ? asked : thisMonth());
   const [role, setRole] = useState('');
   const [adjust, setAdjust] = useState<{ user: { id: number; name: string }; day: string; status: DayStatus } | null>(null);
   const q = useQuery({ queryKey: ['hr', 'register', month, role], queryFn: () => api.get<Envelope<Register>>('/hr/attendance/register', { month, role }).then((r) => r.data) });

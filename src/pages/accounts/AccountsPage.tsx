@@ -7,7 +7,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useListQuery, useStaffOptions } from '@/lib/hooks';
 import { date, dateTime, money, relative, toMajor, toMinor, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { CashAdvanceRow, CashClose, CashSummary } from '@/lib/types';
+import type { CashAdvanceRow, CashClose, CashSummary, WalletBalance } from '@/lib/types';
 import { Avatar, Button, Card, DataTable, EmptyState, Field, FilterBar, Input, Modal, PageHeader, Pagination, Select, SegmentTick, Tabs, Textarea, segmentFocus, segmentItem, segmentTrack } from '@/components/ui';
 import { StatusBadge } from '@/components/domain';
 import { Hint } from '@/components/tutorial';
@@ -17,8 +17,9 @@ import { AddExpenseDialog, DecideDialog, RevertClaimDialog, type ClaimToDecide }
 import { TakeCashDialog } from './DailyDesk';
 import { RemovePaymentDialog } from './PayTechnicianDialog';
 import { RevertButton, RevertHandoverDialog } from './RevertHandover';
+import { WalletDayCard, WalletsTab } from './Wallet';
 
-type Tab = 'queue' | 'in_hand' | 'expenses';
+type Tab = 'queue' | 'in_hand' | 'wallets' | 'expenses';
 
 /** Technicians' claims still waiting for a decision: what is spent from their cash is part of what they hand over. */
 function useWaitingClaims(enabled: boolean) {
@@ -30,7 +31,7 @@ function useWaitingClaims(enabled: boolean) {
 }
 
 interface Overview {
-  technicians: { technician: { id: number; name: string; branch: string | null }; cash_in_hand: number; last_close: { id: number; close_date: string; status: string } | null }[];
+  technicians: { technician: { id: number; name: string; branch: string | null }; cash_in_hand: number; wallet?: WalletBalance | null; last_close: { id: number; close_date: string; status: string } | null }[];
   pending_verification: number;
 }
 
@@ -96,11 +97,13 @@ export default function AccountsPage() {
         tabs={[
           { value: 'queue', label: 'Handovers to check', count: overview.data?.pending_verification || undefined },
           { value: 'in_hand', label: 'Cash still with technicians' },
+          { value: 'wallets', label: 'Office wallets' },
           ...(claimsAllowed ? [{ value: 'expenses' as const, label: 'Technician expenses', count: waiting.data?.count || undefined }] : []),
         ]}
       />
       {tab === 'queue' && <Queue />}
       {tab === 'in_hand' && <InHand data={overview.data} loading={overview.isLoading} />}
+      {tab === 'wallets' && <WalletsTab rows={overview.data?.technicians} loading={overview.isLoading} />}
       {tab === 'expenses' && <ClaimsPanel technicians />}
       {forceClose && <ForceClose onClose={() => setForceClose(false)} />}
     </>
@@ -552,7 +555,7 @@ function ForceClose({ onClose }: { onClose: () => void }) {
     <>
     {deciding && <DecideDialog claim={deciding.claim} action={deciding.action} onClose={() => setDeciding(null)} />}
     {revertingClaim && <RevertClaimDialog claim={revertingClaim} onClose={() => setRevertingClaim(null)} />}
-    {adding && s && <AddExpenseDialog technician={s.technician} day={day} closeId={null} waiting={waitingAmounts(s)} onClose={() => setAdding(false)} />}
+    {adding && s && <AddExpenseDialog technician={s.technician} day={day} closeId={null} waiting={waitingAmounts(s)} wallet={s.wallet?.now.available} onClose={() => setAdding(false)} />}
     {removing && s && <RemovePaymentDialog payment={removing} name={s.technician.name} onClose={() => setRemoving(null)} />}
     {changing && <OfficeChangeDialog change={changing} onClose={() => setChanging(null)} />}
     <Modal
@@ -614,6 +617,7 @@ function ForceClose({ onClose }: { onClose: () => void }) {
                 </Button>
               )}
               {nothingToClose && <p className="text-sm text-slate-600">There is no cash to close.</p>}
+              {s && !s.close && <WalletDayCard wallet={s.wallet} />}
             </>
           }
           details={

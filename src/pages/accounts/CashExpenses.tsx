@@ -8,6 +8,7 @@ import type { CashAdvanceRow, CashSummary } from '@/lib/types';
 import { Badge, Button } from '@/components/ui';
 import { MethodLabel } from '@/components/domain';
 import type { ClaimToDecide } from '@/pages/expenses/claimDialogs';
+import { WalletNote } from '@/pages/expenses/WalletNote';
 import { DeleteExpenseDialog, ExpenseDialog } from '@/pages/expenses/ExpensesPage';
 
 export interface Decision {
@@ -195,8 +196,8 @@ const ACTIONS = 'col-span-2 flex items-center justify-end gap-1 empty:hidden sm:
  * Which sections of the popup are open. Held by the screen that owns the popup, because the popup is taken down
  * while an expense is decided or edited, and what was open should still be open afterwards.
  */
-export function useFolds() {
-  const [chosen, setChosen] = useState<Record<string, boolean>>({});
+export function useFolds(open: string[] = []) {
+  const [chosen, setChosen] = useState<Record<string, boolean>>(() => Object.fromEntries(open.map((id) => [id, true])));
   return { chosen, set: (id: string, open: boolean) => setChosen((s) => ({ ...s, [id]: open })) };
 }
 
@@ -300,7 +301,9 @@ function toDecide(summary: CashSummary, c: Claim, closeId: number | null): Claim
   return {
     id: c.id,
     claim_date: c.claim_date,
-    amount: c.amount,
+    // The decision is on the whole bill, not only the part in this hand-over.
+    amount: c.claim_amount ?? c.amount,
+    wallet_amount: c.wallet_amount,
     paid_from: 'cash_in_hand',
     description: c.description,
     receipt_url: c.receipt_url ?? null,
@@ -326,6 +329,7 @@ function ClaimRow({ claim: c, target, onDecide, onRevert }: { claim: Claim; targ
             </span>
           )}
           {c.call_id && <NewTab to={c.job_id ? `/jobs/${c.job_id}` : null}>{c.call_id}</NewTab>}
+          <NewTab to={`/accounts/expense-claims?claim=${c.id}&status=all`}>Open claim</NewTab>
           {c.receipt_url ? (
             <a href={c.receipt_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline">
               <ImageIcon className="h-3 w-3" aria-hidden /> Receipt
@@ -335,6 +339,7 @@ function ClaimRow({ claim: c, target, onDecide, onRevert }: { claim: Claim; targ
           )}
         </p>
         {c.description && <p className="mt-0.5 text-xs text-slate-600">{c.description}</p>}
+        <WalletNote claim={target} className="mt-0.5" />
       </div>
       <span className={AMOUNT}>{money(c.amount)}</span>
       <div className={ACTIONS}>
@@ -497,9 +502,12 @@ function PaidList({ summary, folds, onRemove }: { summary: CashSummary; folds: F
   );
 }
 
-/** Amounts of their expenses still waiting. */
+/** Bills of theirs still waiting, those their office wallet pays included. */
 export function waitingAmounts(summary: CashSummary) {
-  return (summary.expense_claims ?? []).filter((c) => c.status === 'pending').map((c) => c.amount);
+  return [
+    ...(summary.expense_claims ?? []).filter((c) => c.status === 'pending').map((c) => c.claim_amount ?? c.amount),
+    ...(summary.wallet?.rows ?? []).filter((r) => r.status === 'pending').map((r) => r.claim_amount ?? r.amount),
+  ];
 }
 
 function NewTab({ to, children }: { to: string | null; children: React.ReactNode }) {
