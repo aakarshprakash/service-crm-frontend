@@ -503,6 +503,7 @@
     "pending": "Pending",
     "part_pending": "Part pending",
     "cancel_requested": "Cancellation requested",
+    "rescheduled": "Rescheduled",
     "completed": "Completed",
     "cancelled": "Cancelled",
     "unpaid": "Unpaid",

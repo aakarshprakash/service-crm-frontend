@@ -497,6 +497,7 @@
     "pending": "पेंडिंग",
     "part_pending": "पार्ट पेंडिंग",
     "cancel_requested": "रद्द करने का अनुरोध",
+    "rescheduled": "दोबारा तय किया गया",
     "completed": "पूरा",
     "cancelled": "रद्द",
     "unpaid": "अदत्त",

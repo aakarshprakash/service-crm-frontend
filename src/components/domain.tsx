@@ -14,6 +14,7 @@ const statusTone: Record<string, 'slate' | 'blue' | 'amber' | 'green' | 'red' | 
   cancel_requested: 'red',
   completed: 'green',
   cancelled: 'slate',
+  rescheduled: 'blue',
   unpaid: 'red',
   partial: 'amber',
   paid: 'green',
