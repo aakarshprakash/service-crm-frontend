@@ -13,7 +13,7 @@ export const ROLE_SUMMARY: Record<string, string> = {
   head_engineer: 'Supervises technicians: all jobs and assignment, team, attendance and leave, stock view.',
   hr_executive: 'Employees, attendance corrections, leave approval and payroll.',
   store_keeper: 'Stock and assets: items, stock in/out, issuing parts.',
-  service_tracker: 'Call centre: customers and jobs, follow-ups and reports.',
+  service_tracker: 'Call centre: customers and jobs, follow-ups, reports, and technicians’ cancel and resume requests.',
   technician: 'Technician app: own jobs, visits, punch, cash and parts.',
 };
 export type JobStatus = 'open' | 'in_progress' | 'pending' | 'part_pending' | 'cancel_requested' | 'completed' | 'cancelled';
