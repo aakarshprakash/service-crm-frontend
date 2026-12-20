@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { AuthProvider, homePath, useAuth } from '@/auth/AuthProvider';
 import { AppShell } from '@/components/layout/AppShell';
+import { OpenNotification } from '@/components/BrowserNotifications';
 import { ForcePasswordChange } from '@/components/ForcePasswordChange';
 import { Spinner, Toaster } from '@/components/ui';
 import type { Role } from '@/lib/types';
@@ -169,6 +170,7 @@ export default function App() {
 
             <Route element={<RequireAuth><AppShell /></RequireAuth>}>
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/notification" element={<OpenNotification />} />
 
               <Route path="/dashboard" element={<Office ability="dashboard.view"><Dashboard /></Office>} />
               <Route path="/approvals" element={<Office ability="dashboard.view"><ApprovalsPage /></Office>} />

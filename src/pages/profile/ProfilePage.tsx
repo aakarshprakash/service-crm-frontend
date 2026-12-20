@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation } from '@/lib/hooks';
 import { relative } from '@/lib/format';
 import type { AuthUser } from '@/lib/types';
+import { BrowserNotificationsCard } from '@/components/BrowserNotifications';
 import { Badge, Button, Card, Field, Input, Modal, PageHeader } from '@/components/ui';
 
 export default function ProfilePage() {
@@ -90,6 +91,8 @@ export default function ProfilePage() {
             </div>
           </Card>
         )}
+
+        <BrowserNotificationsCard />
 
         <MyDevices />
 

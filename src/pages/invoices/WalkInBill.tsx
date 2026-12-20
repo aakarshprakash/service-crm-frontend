@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, MapPin, Package, PenLine, Wrench } from "lucide-react";
+import { ArrowLeft, MapPin, Package, PenLine, Plus, Wrench } from "lucide-react";
 import { UpiQrDialog } from "@/components/upi";
 import { api, ApiError, type Envelope, type Paginated } from "@/lib/api";
 import { useAuth } from "@/auth/AuthProvider";
@@ -23,6 +23,7 @@ import {
 } from "@/components/ui";
 import { Hint } from "@/components/tutorial";
 import { billedVisit } from "./paymentDefaults";
+import { arrivedParts } from "./arrivedParts";
 import { lineTaxes } from "@/pages/estimates/estimateParts";
 import {
   BillLines,
@@ -50,6 +51,19 @@ const blankService = (): BillLine => ({
   unit_price: "",
   gst_rate: null,
 });
+
+/**
+ * The parts that arrived for the job, as lines to edit. The price is left to fill in: what the order cost the company
+ * is not what the customer pays. A part under warranty starts at 0.
+ */
+const arrivedLines = (job: Job): BillLine[] =>
+  arrivedParts(job).map((p) => ({
+    ...blankService(),
+    type: "part",
+    description: p.part_name,
+    quantity: String(Number(p.quantity_received) || Number(p.quantity_needed) || 1),
+    unit_price: p.coverage === "warranty" ? "0" : "",
+  }));
 
 /**
  * An existing bill's lines as the form edits them: its own items, or (a job billed from the technician's
@@ -122,10 +136,17 @@ export default function WalkInBill({ job, invoice, prebill = false, onDone }: { 
 
   const [customer, setCustomer] = useState<Customer | null>(invoice?.customer ?? job?.customer ?? null);
   const [newCustomer, setNewCustomer] = useState(blankCustomer);
-  const [branchId, setBranchId] = useState(
-    invoice?.branch?.id ? String(invoice.branch.id) : job?.branch_id ? String(job.branch_id) : user?.branch_id ? String(user.branch_id) : "",
-  );
-  const [lines, setLines] = useState<BillLine[]>(start?.lines.length ? start.lines : [blankService()]);
+  const [branchChoice, setBranchChoice] = useState(invoice?.branch?.id ? String(invoice.branch.id) : "");
+  const branches = lookups?.branches ?? [];
+  // A new bill's branch is chosen by whoever makes it. A company with one branch isn't asked.
+  const ownBranch = job?.branch_id ?? user?.branch_id;
+  const branchId = branchChoice || (branches.length > 1 || !ownBranch ? "" : String(ownBranch));
+  // A new bill for a job asks about each part that arrived for it. Nothing goes on the bill until they say yes.
+  const [arrived] = useState(() => (job && !invoice ? arrivedLines(job) : []));
+  const [declined, setDeclined] = useState<number[]>([]);
+  const [lines, setLines] = useState<BillLine[]>(() => (start?.lines.length ? start.lines : [blankService()]));
+  // An added part that is removed from the bill again is asked about again.
+  const toAsk = arrived.filter((a) => !declined.includes(a.key) && !lines.some((l) => l.key === a.key));
   const [picking, setPicking] = useState(false);
   const [discount, setDiscount] = useState(start?.discount ? toMajor(start.discount) : "");
   const [notes, setNotes] = useState(invoice?.notes ?? "");
@@ -133,7 +154,7 @@ export default function WalkInBill({ job, invoice, prebill = false, onDone }: { 
   const visitClosed = billedVisit(job?.visits)?.end_time;
   const [invoiceDate, setInvoiceDate] = useState(() => (invoice ? calendarDay(invoice.generated_at) : visitClosed ? calendarDay(visitClosed) : today()));
   const [paidOn, setPaidOn] = useState<string | null>(null); // null = follow the bill (see receivedOn)
-  // Null: follow Settings until someone chooses. An edited bill keeps its own type ("Change GST" on the bill changes it).
+  // Null: not chosen yet. A new bill can't be saved until it is. An edited bill keeps its own type ("Change GST" on the bill changes it).
   const [gstChoice, setGstChoice] = useState<boolean | null>(invoice ? !!invoice.is_gst : null);
   const [inclusiveChoice, setInclusiveChoice] = useState<boolean | null>(invoice ? invoice.prices_include_gst !== false : null);
   // The technician made the bill and took the money but forgot to record it: the bill goes in under their name.
@@ -147,15 +168,16 @@ export default function WalkInBill({ job, invoice, prebill = false, onDone }: { 
   const [showUpi, setShowUpi] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [saving, setSaving] = useState(false);
+  const settingsRef = useRef<HTMLDivElement>(null);
 
   // Money the technician took, or paid at the counter, is from the day of the bill; the office takes a job's money today.
   const receivedOn = paidOn ?? (job && !(technician && forTechnician) ? today() : invoiceDate);
   const gstRegistered = !!billing?.gst_registered;
-  // A job's bill starts from Settings → GST for job bills, a counter bill from the walk-in settings.
-  const isGst = gstChoice ?? (job ? billing?.job_bills : billing?.walkin_bills) !== "non_gst";
-  const inclusive = inclusiveChoice ?? (job ? billing?.job_prices : billing?.walkin_prices) !== "before_gst";
+  const isGst = gstChoice === true;
+  const inclusive = inclusiveChoice === true;
+  // Until GST exclusive or inclusive is chosen the prices count as typed.
   const mode =
-    !gstRegistered || !isGst ? "none" : inclusive ? "inclusive" : "exclusive";
+    !gstRegistered || !isGst || inclusiveChoice === null ? "none" : inclusive ? "inclusive" : "exclusive";
 
   // Each line's GST rate: its own if chosen, else the part's rate, else Settings → GST (as the server works it out).
   const rateOf = (l: BillLine) =>
@@ -180,6 +202,8 @@ export default function WalkInBill({ job, invoice, prebill = false, onDone }: { 
   const remove = (key: number) =>
     setLines((ls) => ls.filter((l) => l.key !== key));
   const addService = () => setLines((ls) => [...ls, blankService()]);
+  const addArrived = (part: BillLine) =>
+    setLines((ls) => [...ls.filter((l) => l.item || l.description || l.unit_price), part]);
   // Takes the place of the empty line the bill starts with.
   const addCharge = (description: string, unit_price: string) =>
     setLines((ls) => [...ls.filter((l) => l.item || l.description || l.unit_price), { ...blankService(), description, unit_price }]);
@@ -209,6 +233,17 @@ export default function WalkInBill({ job, invoice, prebill = false, onDone }: { 
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    const missing: Record<string, string[]> = {};
+    if (gstRegistered && gstChoice === null) missing.is_gst = ["Choose Non-GST bill or GST bill."];
+    else if (gstRegistered && isGst && inclusiveChoice === null) missing.prices_include_gst = ["Choose GST exclusive or GST inclusive."];
+    if (branches.length > 1 && !branchId) missing.branch_id = ["Choose the branch."];
+    if (Object.keys(missing).length) {
+      setError(new ApiError(422, Object.values(missing)[0][0], missing));
+      toast.error(Object.values(missing).flat().join(" "));
+      // The button is at the bottom of the form, these choices at the top.
+      settingsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -304,7 +339,7 @@ export default function WalkInBill({ job, invoice, prebill = false, onDone }: { 
     ["description", "hsn_code", "item_id", "quantity", "unit_price", "gst_rate"]
       .map((k) => f(`items.${i}.${k}`))
       .find(Boolean);
-  const branches = lookups?.branches ?? [];
+  const jobBranch = job && branches.find((b) => b.id === job.branch_id)?.name;
 
   return (
     <form onSubmit={submit}>
@@ -351,7 +386,7 @@ export default function WalkInBill({ job, invoice, prebill = false, onDone }: { 
             errorOf={f}
           />
           <Card title="Bill settings">
-            <div className="space-y-4">
+            <div ref={settingsRef} className="space-y-4">
               {!prebill && <Field
                 label="Invoice date"
                 required
@@ -374,24 +409,25 @@ export default function WalkInBill({ job, invoice, prebill = false, onDone }: { 
               {gstRegistered && !editing && (
                 <Field
                   label="Tax"
+                  required
                   error={f("is_gst") ?? f("prices_include_gst")}
-                  hint={taxHint(mode)}
+                  hint={gstChoice === null ? "Choose one." : isGst && inclusiveChoice === null ? "Is GST added on top of the prices, or already in them?" : taxHint(mode)}
                 >
-                  <Choice
+                  <Choice<boolean>
                     label="Bill type"
-                    value={isGst}
-                    onChange={setGstChoice}
+                    value={gstChoice}
+                    onChange={(v) => { setGstChoice(v); setError(null); }}
                     options={[
-                      [true, "GST bill"],
                       [false, "Non-GST bill"],
+                      [true, "GST bill"],
                     ]}
                   />
                   {isGst && (
                     <div className="mt-2">
-                      <Choice
+                      <Choice<boolean>
                         label="How GST is counted"
-                        value={inclusive}
-                        onChange={setInclusiveChoice}
+                        value={inclusiveChoice}
+                        onChange={(v) => { setInclusiveChoice(v); setError(null); }}
                         options={[
                           [false, "GST exclusive"],
                           [true, "GST inclusive"],
@@ -404,14 +440,15 @@ export default function WalkInBill({ job, invoice, prebill = false, onDone }: { 
               {branches.length > 1 && (
                 <Field
                   label="Branch"
+                  required
                   error={f("branch_id")}
-                  hint="Parts are taken from this branch’s stock."
+                  hint={`Parts are taken from this branch’s stock.${jobBranch ? ` This job is at ${jobBranch}.` : ""}`}
                 >
                   <Select
                     value={branchId}
-                    onChange={(e) => setBranchId(e.target.value)}
+                    onChange={(e) => { setBranchChoice(e.target.value); setError(null); }}
                   >
-                    <option value="">Default</option>
+                    <option value="">Choose the branch</option>
                     {branches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -476,6 +513,26 @@ export default function WalkInBill({ job, invoice, prebill = false, onDone }: { 
             <p className="px-5 pt-3 text-xs text-red-600">
               {f("items") ?? f("quantity")}
             </p>
+          )}
+          {toAsk.length > 0 && (
+            <div className="border-b border-slate-100 bg-emerald-50 px-5 py-3 text-sm text-emerald-900">
+              <p className="font-medium">
+                {toAsk.length === 1 ? "A part has arrived for this job. Add it to this invoice?" : `${toAsk.length} parts have arrived for this job. Add them to this invoice?`}
+              </p>
+              <ul className="mt-2 space-y-2">
+                {toAsk.map((p) => (
+                  <li key={p.key} className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 break-words">{p.description} × {p.quantity}</span>
+                    <Button size="sm" icon={<Plus className="h-4 w-4" />} aria-label={`Add ${p.description} to the invoice`} onClick={() => addArrived(p)}>
+                      Add to invoice
+                    </Button>
+                    <Button size="sm" variant="secondary" aria-label={`Don’t add ${p.description}`} onClick={() => setDeclined((d) => [...d, p.key])}>
+                      No
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {picking && (
             <PartPicker

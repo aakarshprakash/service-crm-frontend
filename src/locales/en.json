@@ -100,6 +100,22 @@
     "label": "Notifications ({{count}} unread)",
     "updateFailed": "Could not update notification"
   },
+  "popups": {
+    "title": "Pop-up notifications",
+    "on": "On",
+    "off": "Off",
+    "about": "Show a pop-up on this computer for job updates, approvals and cash, even when Servon is in the background or its tab is closed. Keep the browser open.",
+    "askTitle": "Get pop-up alerts on this computer?",
+    "askText": "See job updates and approvals the moment they happen, even when you are in another tab. Press Turn on, then Allow.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "notNow": "Not now",
+    "test": "Send a test",
+    "bellOff": "Pop-up alerts are off in this browser.",
+    "nowOn": "Pop-up notifications are on in this browser.",
+    "blocked": "Notifications are blocked for Servon in this browser. Click the icon to the left of the web address, set Notifications to Allow, then reload the page.",
+    "failed": "The browser could not turn on notifications. Check your internet connection and try again."
+  },
   "news": {
     "title": "What’s new in Servon {{version}}",
     "gotIt": "Got it",

@@ -13,7 +13,8 @@ export function Choice<T extends string | boolean>({
   columns = 2,
 }: {
   label: string;
-  value: T;
+  /** null: nothing chosen yet. */
+  value: T | null;
   onChange: (v: T) => void;
   options: readonly (readonly [T, string])[];
   /** 5: one row on wider screens, three across on phones. */

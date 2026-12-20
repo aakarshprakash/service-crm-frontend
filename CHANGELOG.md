@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **The office's invoice asks about arrived parts.** A new invoice for a job (and an invoice before the visit) lists the parts marked Arrived under Parts ordered and asks whether to add each one: "Add to invoice" or "No". Nothing is added by itself. An added part has its quantity; the selling price is typed in (0 for a warranty part) and the line can be changed or removed. Parts already on a visit or on another invoice of the job are left out.
+- **Tax and branch are chosen on every new invoice.** Nothing is pre-selected: Non-GST bill (now first) or GST bill, then GST exclusive or inclusive, and the branch when there is more than one. The bill can't be saved without them.
+- **Pop-up notifications in the browser.** Office staff are asked once ("Get pop-up alerts on this computer?"); after Turn on and the browser's Allow, job updates, approvals and cash show as a system pop-up even with the Servon tab in the background or closed. Clicking one opens the job, claim or approval in the tab already open. On / off and a test are in My profile; the bell has a Turn on link. Signing out stops them. Works in Chrome, Edge, Firefox and Safari; needs the backend with `/auth/web-push` (with an older one nothing is shown).
 - **SAPRE – Spare Parts** (Stock & assets): every spare part Lloyd bills, from the bill to its return or payment. Dashboard, Spare Parts Register, the four numbered steps (Billing & Warranty, Inspection & RMA, Dispatch & Return, OW Billing) with how many parts wait at each, reports, a page per part with its history, Excel upload / template / export, and a Lloyd spares card on job pages whose CRM call ID matches. Needs the abilities spares.view / spares.manage.
 - **Menu codes for SAPRE:** P1 Dashboard, P2 Register, P3 the steps (opens step 1), P4 Reports; typed in the top search bar they open the page.
 - **Version 2.4.0:** What's new introduces SAPRE and the clearer first day close.

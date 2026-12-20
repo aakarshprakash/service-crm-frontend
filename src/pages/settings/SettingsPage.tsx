@@ -507,7 +507,7 @@ function Invoicing({ data }: { data: SettingsData }) {
               <option value="non_gst">Non-GST bill</option>
             </Select>
           </Field>
-          <Field label="Walk-in bills" hint="Whoever makes the bill can choose either one on the bill.">
+          <Field label="Walk-in bills" hint="Used by the Manager app, where it can be changed on the bill. On the web, whoever makes the bill chooses each time.">
             <Select value={gst.walkin_bills ?? 'gst'} disabled={!registered} onChange={(ev) => setGst({ ...gst, walkin_bills: ev.target.value as BillKind })}>
               <option value="gst">GST bill</option>
               <option value="non_gst">Non-GST bill</option>
@@ -515,7 +515,7 @@ function Invoicing({ data }: { data: SettingsData }) {
           </Field>
           <Field
             label="Prices on walk-in GST bills"
-            hint={(gst.walkin_prices ?? 'include_gst') === 'include_gst' ? 'The customer pays the price typed; the GST inside it is shown.' : 'GST is added to the prices typed, so the customer pays more.'}
+            hint={(gst.walkin_prices ?? 'include_gst') === 'include_gst' ? 'Used by the Manager app. The customer pays the price typed; the GST inside it is shown.' : 'Used by the Manager app. GST is added to the prices typed, so the customer pays more.'}
           >
             <Select value={gst.walkin_prices ?? 'include_gst'} disabled={!registered} onChange={(ev) => setGst({ ...gst, walkin_prices: ev.target.value as 'before_gst' | 'include_gst' })}>
               <option value="include_gst">GST inclusive: the price already contains GST</option>

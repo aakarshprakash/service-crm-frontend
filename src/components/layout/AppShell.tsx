@@ -23,6 +23,7 @@ import { APP_VERSION, WhatsNew, useWhatsNew } from '@/components/whatsNew';
 import { useSparesSummary } from '@/pages/spares/sparesParts';
 import { STEPS, stepCount, type StepKey } from '@/pages/spares/sparesSteps';
 import { AlertDot, AlertRays } from '@/components/AlertRays';
+import { WebPushPrompt, useKeepWebPush, useWebPush } from '@/components/BrowserNotifications';
 import { useApprovalSummary, useDecidesSomething } from '@/pages/approvals/useApprovals';
 
 interface NavChild {
@@ -519,6 +520,7 @@ export function AppShell() {
   const isTech = user?.role === 'technician';
   const [showNews, setShowNews] = useWhatsNew(user?.role !== 'super_admin' && !!user);
   const tabs = sections.flatMap((s) => s.items);
+  useKeepWebPush();
 
   useEffect(() => setOpen(false), [location.pathname]);
   const setCollapse = (v: boolean) => {
@@ -631,6 +633,7 @@ export function AppShell() {
         </nav>
       )}
       <WhatsNew open={showNews} onClose={() => setShowNews(false)} />
+      {!showNews && <WebPushPrompt />}
     </div>
   );
 }
@@ -764,6 +767,9 @@ function NotificationBell() {
   const { user, can } = useAuth();
   const { data } = useMyNotifications();
   const unread = (data?.meta.unread as number) ?? 0;
+  const popups = useWebPush();
+  const popupsOn = useRef(false);
+  popupsOn.current = popups.state === 'on';
 
   // Pop up what arrived since the last check (job started / completed …); the first load only sets the mark.
   const lastSeen = useRef<number | null>(null);
@@ -772,7 +778,8 @@ function NotificationBell() {
     const items = data?.data;
     if (!items) return;
     const seen = lastSeen.current;
-    if (seen !== null) {
+    // With browser pop-ups on, the same news would show twice.
+    if (seen !== null && !popupsOn.current) {
       items
         .filter((n) => !n.read_at && n.id > seen)
         .slice(0, 3)
@@ -798,9 +805,26 @@ function NotificationBell() {
     setOpen(false);
     const path = notificationPath(n, { role: user?.role, can });
     if (path) navigate(path);
+    if (!n.id) return; // a test pop-up is not in the bell
     api.post('/notifications/read', { ids: [n.id] }).then(() => qc.invalidateQueries({ queryKey: ['my-notifications'] })).catch(() => toast.error(t('notifications.updateFailed')));
   };
   openRef.current = openItem;
+
+  // From public/sw.js: a pop-up has just arrived (refresh the bell), or was clicked (open what it is about here).
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.kind === 'servon-push') qc.invalidateQueries({ queryKey: ['my-notifications'] });
+      if (e.data?.kind === 'servon-open') {
+        e.ports[0]?.postMessage('opened');
+        const { type, data: about } = e.data.note as { type?: string; data?: Record<string, unknown> };
+        openRef.current({ id: Number(about?.notification_id) || 0, type: type ?? '', data: about ?? {} } as NotificationItem);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    navigator.serviceWorker.startMessages();
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [qc]);
 
   return (
     <div className="relative" ref={ref}>
@@ -835,6 +859,14 @@ function NotificationBell() {
               </button>
             ))}
           </div>
+          {popups.state === 'off' && (
+            <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-4 py-2.5">
+              <p className="text-xs text-slate-600">{t('popups.bellOff')}</p>
+              <button type="button" disabled={popups.busy} className="shrink-0 text-xs font-semibold text-brand-600 hover:underline disabled:opacity-60" onClick={popups.turnOn}>
+                {t('popups.turnOn')}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
