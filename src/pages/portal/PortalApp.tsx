@@ -172,7 +172,7 @@ function Requests({ base }: { base: string }) {
 interface JobView extends PortalJob {
   timeline: { status: string; at: string; remarks: string | null }[];
   visits: { date: string; status: string; action_taken: string | null; summary: string | null; total_charge: number }[];
-  invoice: PortalInvoice | null;
+  invoices: PortalInvoice[];
   review: { rating: number; comment: string | null } | null;
   technician_phone: string | null;
 }
@@ -244,7 +244,12 @@ function RequestDetail({ base }: { base: string }) {
               </ul>
             </Card>
           )}
-          {j.invoice && <InvoiceCard invoice={j.invoice} />}
+          {j.invoices?.map((i) => <InvoiceCard key={i.id} invoice={i} />)}
+          {(j.invoices?.length ?? 0) > 1 && (
+            <Button variant="secondary" className="w-full" icon={<Download className="h-4 w-4" />} onClick={() => download(`/customer/jobs/${j.id}/invoices/pdf`, 'Invoices.pdf').catch((e) => toast.error(e.message))}>
+              All invoices in one PDF
+            </Button>
+          )}
           {j.status === 'completed' && <ReviewCard jobId={j.id} review={j.review} />}
           <Card title="Updates">
             <ol className="space-y-3 border-l border-slate-200 pl-4 text-sm">

@@ -7,8 +7,8 @@ import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useLookups } from '@/lib/hooks';
 import { date, dateTime, duration, label, money, qty } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { Estimate, Job, Visit } from '@/lib/types';
-import { Badge, Button, Card, Field, Input, Modal, PageHeader, QueryState, Textarea, toast } from '@/components/ui';
+import type { Estimate, Invoice, Job, Visit } from '@/lib/types';
+import { Badge, Button, Card, ConfirmDialog, Field, Input, Modal, PageHeader, QueryState, Textarea, toast } from '@/components/ui';
 import { MethodLabel, PriorityBadge, StatusBadge, Stars, WarrantyBadge, isFeedbackCollected } from '@/components/domain';
 import { CustomerLocationCard } from '@/components/CustomerLocation';
 import { RichTextView } from '@/components/RichText';
@@ -175,6 +175,7 @@ export default function JobDetail() {
             </div>
 
             <div className="min-w-0 space-y-6">
+              {can('invoices.prebill') && (lookups?.job_pre_invoice || job.invoices?.some((i) => i.is_prebill)) && <PreInvoiceCard job={job} />}
               <ChargesCard job={job} canBill={can('invoices.create_for_job')} />
               {can('estimates.view') && <EstimatesCard job={job} canCreate={can('estimates.manage')} />}
               {can('spares.view') && job.external_call_id && <JobSparesCard ticket={job.external_call_id} />}
@@ -311,9 +312,15 @@ function VisitItem({ job, visit: v, n }: { job: Job; visit: Visit; n: number }) 
       </div>
       {v.action_taken && <p className="text-sm"><span className="text-slate-500">Action taken:</span> <span className="font-medium">{v.action_taken.name}</span></p>}
       {v.service_summary && <p className="break-words text-sm text-slate-700">{v.service_summary}</p>}
-      {!!v.inventory_usage?.length && (
-        <ul className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-600" aria-label="Parts used">
-          {v.inventory_usage.map((u) => (
+      {!!(v.inventory_usage?.length || v.charges?.length) && (
+        <ul className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-600" aria-label="Charges and spare parts">
+          {[...(v.charges ?? [])].sort((a, b) => b.type.localeCompare(a.type)).map((c) => (
+            <li key={`c${c.id}`} className="flex justify-between gap-3 py-0.5">
+              <span>{c.description}{c.type === 'part' || Number(c.quantity) !== 1 ? ` × ${qty(c.quantity)}` : ''}{c.under_warranty ? ', under warranty' : ''}</span>
+              <span className="tabular-nums">{money(c.total_price)}</span>
+            </li>
+          ))}
+          {v.inventory_usage?.map((u) => (
             <li key={u.id} className="flex justify-between gap-3 py-0.5">
               <span>{u.item?.name} ({u.item?.code}) × {qty(u.quantity)} {u.item?.unit_of_measure}{u.from_technician_stock ? ", from technician's parts" : ''}</span>
               <span className="tabular-nums">{money(u.total_price)}</span>
@@ -520,50 +527,126 @@ function EstimatesCard({ job, canCreate }: { job: Job; canCreate: boolean }) {
   );
 }
 
-/** Money first: what's still owed is the line people look for. */
-function ChargesCard({ job, canBill }: { job: Job; canBill: boolean }) {
-  const inv = job.invoice;
-  // The office can bill a job in any status, cancelled too (e.g. a site inspection that went no further). One bill per job.
-  const billable = canBill && !inv;
+/** The invoice made before the visit: the technician's bill starts with it, then takes it over. */
+function PreInvoiceCard({ job }: { job: Job }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const inv = job.invoices?.find((i) => i.is_prebill);
+  const refresh = () => [['job', String(job.id)], ['jobs'], ['invoices']].forEach((queryKey) => qc.invalidateQueries({ queryKey }));
+  const cancel = useApiMutation(() => api.delete(`/jobs/${job.id}/pre-invoice`), { onSuccess: () => { setCancelling(false); refresh(); } });
+  if (!inv && (isClosed(job) || ['in_progress', 'cancel_requested'].includes(job.status))) return null;
+  const started = job.status === 'in_progress';
   return (
-    <Card title="Charges & invoice" actions={inv && <StatusBadge status={inv.payment_status} />}>
+    <Card title="Invoice before the visit" actions={inv && <StatusBadge status={inv.payment_status} />}>
       {inv ? (
         <div className="space-y-2 text-sm">
-          <div className={cn('mb-3 rounded-lg px-3 py-2.5', inv.balance_amount > 0 ? 'bg-red-50' : 'bg-emerald-50')}>
-            <p className={cn('text-xs font-medium', inv.balance_amount > 0 ? 'text-red-700' : 'text-emerald-700')}>{inv.balance_amount > 0 ? 'Still to collect' : 'Fully paid'}</p>
-            <p className={cn('text-xl font-semibold tabular-nums', inv.balance_amount > 0 ? 'text-red-800' : 'text-emerald-800')}>{money(inv.balance_amount > 0 ? inv.balance_amount : inv.paid_amount)}</p>
+          {inv.items?.map((i) => <Row key={i.id} k={Number(i.quantity) === 1 ? i.description : `${i.description} × ${qty(i.quantity)}`} v={money(i.total)} />)}
+          <Row k="Total" v={money(inv.total_amount)} strong />
+          <p className="text-xs text-slate-500">{started ? 'The technician has it on their bill now and can change it in the app.' : 'The technician’s bill starts with this. Nothing is taken from stock yet.'}</p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Link to={`/invoices/${inv.id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-sm font-medium text-brand-700 hover:bg-brand-50"><FileText className="h-4 w-4" /> {inv.invoice_number}</Link>
+            {!started && <Button size="sm" variant="secondary" icon={<Pencil className="h-4 w-4" />} onClick={() => setOpen(true)}>Change</Button>}
+            {!started && inv.paid_amount === 0 && <Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" onClick={() => setCancelling(true)}>Cancel it</Button>}
           </div>
-          <Row k="Service charge" v={money(inv.total_service_charge)} />
-          <Row k="Spare charge" v={money(inv.total_spare_charge)} />
-          {inv.discount_amount > 0 && <Row k="Discount" v={`− ${money(inv.discount_amount)}`} />}
-          {inv.is_gst && (
-            <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
-              <Row k="Taxable value" v={money(inv.taxable_amount ?? 0)} />
-              {(inv.igst_amount ?? 0) > 0 ? (
-                <Row k="IGST" v={money(inv.igst_amount ?? 0)} />
-              ) : (
-                <>
-                  <Row k="CGST" v={money(inv.cgst_amount ?? 0)} />
-                  <Row k="SGST" v={money(inv.sgst_amount ?? 0)} />
-                </>
-              )}
-            </div>
-          )}
-          <Row k={inv.is_gst ? 'Total (incl. GST)' : 'Total'} v={money(inv.total_amount)} strong />
-          <Row k="Paid" v={money(inv.paid_amount)} />
-          <Link to={`/invoices/${inv.id}`} className="mt-1 flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
-            <FileText className="h-4 w-4" /> Open invoice {inv.invoice_number}
-          </Link>
         </div>
       ) : (
         <>
-          <p className="text-sm text-slate-500">
-            {isClosed(job) ? 'No charges were billed for this job.' : 'No charges yet. An invoice is made automatically when a visit is closed with charges.'}
-          </p>
-          {billable && <AddInvoice job={job} />}
+          <p className="text-sm text-slate-500">Know the charges already? Make the unpaid invoice now and the technician finds the bill filled in.</p>
+          <Button className="mt-4 w-full" variant="outline" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>Make invoice before the visit</Button>
         </>
       )}
+      <Modal open={open} onClose={() => setOpen(false)} size="2xl" title={inv ? `Change ${inv.invoice_number}` : `Invoice for job ${job.crm_call_id}, before the visit`} description={`Billed to ${job.customer?.name ?? 'the job’s customer'}. Unpaid until the technician collects the money.`}>
+        <Suspense fallback={<p className="py-10 text-center text-sm text-slate-500">Loading…</p>}>
+          <WalkInBill job={job} invoice={inv} prebill onDone={() => { setOpen(false); refresh(); }} />
+        </Suspense>
+      </Modal>
+      <ConfirmDialog open={cancelling} onClose={() => setCancelling(false)} tone="danger" title={`Cancel ${inv?.invoice_number}?`} message="The technician’s bill starts empty again. The number stays in the list at zero, so the numbering has no gap." confirmLabel="Cancel invoice" loading={cancel.isPending} onConfirm={() => cancel.mutate(undefined)} />
     </Card>
+  );
+}
+
+/** Money first: what's still owed is the line people look for. */
+function ChargesCard({ job, canBill }: { job: Job; canBill: boolean }) {
+  const invoices = (job.invoices ?? []).filter((i) => !i.is_prebill);
+  const owed = invoices.reduce((sum, i) => sum + i.balance_amount, 0);
+  const [saving, setSaving] = useState(false);
+  return (
+    <Card title={invoices.length > 1 ? `Charges & invoices (${invoices.length})` : 'Charges & invoice'} actions={invoices.length === 1 && <StatusBadge status={invoices[0].payment_status} />}>
+      {invoices.length > 1 && (
+        <div className="mb-4 space-y-2 text-sm">
+          <Row k="All invoices" v={money(invoices.reduce((sum, i) => sum + i.total_amount, 0))} />
+          <Row k="Still to collect" v={money(owed)} strong />
+          {invoices.filter((i) => i.total_amount > 0).length > 1 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              icon={<Download className="h-4 w-4" />}
+              loading={saving}
+              title="One file: a page that adds up all the bills, then each invoice"
+              onClick={() => {
+                setSaving(true);
+                download(`/jobs/${job.id}/invoices/pdf`, `Invoices-${job.crm_call_id}.pdf`)
+                  .catch((e) => toast.error(e.message))
+                  .finally(() => setSaving(false));
+              }}
+            >
+              All invoices in one PDF
+            </Button>
+          )}
+        </div>
+      )}
+      {invoices.length ? (
+        <div className="space-y-5">
+          {invoices.map((i) => <InvoiceCharges key={i.id} inv={i} titled={invoices.length > 1} />)}
+        </div>
+      ) : (
+        <p className="text-sm text-slate-500">
+          {isClosed(job) ? 'No charges were billed for this job.' : 'No charges yet. An invoice is made automatically when a visit is closed with charges.'}
+        </p>
+      )}
+      {/* The office can bill a job in any status, cancelled too (e.g. a site inspection that went no further). */}
+      {canBill && <AddInvoice job={job} />}
+    </Card>
+  );
+}
+
+function InvoiceCharges({ inv, titled }: { inv: Invoice; titled: boolean }) {
+  return (
+    <div className="space-y-2 text-sm">
+      {titled && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-semibold text-slate-900">{inv.invoice_number}{inv.generated_at && <span className="ml-2 text-xs font-normal text-slate-500">{date(inv.generated_at)}</span>}</p>
+          <StatusBadge status={inv.payment_status} />
+        </div>
+      )}
+      <div className={cn('mb-3 rounded-lg px-3 py-2.5', inv.balance_amount > 0 ? 'bg-red-50' : 'bg-emerald-50')}>
+        <p className={cn('text-xs font-medium', inv.balance_amount > 0 ? 'text-red-700' : 'text-emerald-700')}>{inv.balance_amount > 0 ? 'Still to collect' : 'Fully paid'}</p>
+        <p className={cn('text-xl font-semibold tabular-nums', inv.balance_amount > 0 ? 'text-red-800' : 'text-emerald-800')}>{money(inv.balance_amount > 0 ? inv.balance_amount : inv.paid_amount)}</p>
+      </div>
+      <Row k="Service charge" v={money(inv.total_service_charge)} />
+      <Row k="Spare charge" v={money(inv.total_spare_charge)} />
+      {inv.discount_amount > 0 && <Row k="Discount" v={`− ${money(inv.discount_amount)}`} />}
+      {inv.is_gst && (
+        <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
+          <Row k="Taxable value" v={money(inv.taxable_amount ?? 0)} />
+          {(inv.igst_amount ?? 0) > 0 ? (
+            <Row k="IGST" v={money(inv.igst_amount ?? 0)} />
+          ) : (
+            <>
+              <Row k="CGST" v={money(inv.cgst_amount ?? 0)} />
+              <Row k="SGST" v={money(inv.sgst_amount ?? 0)} />
+            </>
+          )}
+        </div>
+      )}
+      <Row k={inv.is_gst ? 'Total (incl. GST)' : 'Total'} v={money(inv.total_amount)} strong />
+      <Row k="Paid" v={money(inv.paid_amount)} />
+      <Link to={`/invoices/${inv.id}`} className="mt-1 flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
+        <FileText className="h-4 w-4" /> Open invoice {inv.invoice_number}
+      </Link>
+    </div>
   );
 }
 
@@ -571,16 +654,17 @@ function ChargesCard({ job, canBill }: { job: Job; canBill: boolean }) {
 function AddInvoice({ job }: { job: Job }) {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
+  const existing = job.invoices ?? [];
   const done = () => {
     setOpen(false);
     [['job', String(job.id)], ['jobs'], ['invoices']].forEach((queryKey) => qc.invalidateQueries({ queryKey }));
   };
   return (
     <>
-      <Button className="mt-4 w-full" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>
-        Add invoice
+      <Button className="mt-4 w-full" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)} variant={existing.length ? 'outline' : undefined}>
+        {existing.length ? 'Add another invoice' : 'Add invoice'}
       </Button>
-      <Modal open={open} onClose={() => setOpen(false)} size="2xl" title={`Invoice for job ${job.crm_call_id}`} description={`Billed to ${job.customer?.name ?? 'the job’s customer'}. Add the services and parts, then save.`}>
+      <Modal open={open} onClose={() => setOpen(false)} size="2xl" title={`Invoice for job ${job.crm_call_id}`} description={`Billed to ${job.customer?.name ?? 'the job’s customer'}. ${existing.length ? `This job already has ${existing.map((i) => `${i.invoice_number} (${money(i.total_amount)})`).join(', ')}. Add only what is not on ${existing.length > 1 ? 'those' : 'it'}.` : 'Add the services and parts, then save.'}`}>
         <Suspense fallback={<p className="py-10 text-center text-sm text-slate-500">Loading…</p>}>
           <WalkInBill job={job} onDone={done} />
         </Suspense>

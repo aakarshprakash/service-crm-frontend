@@ -31,11 +31,12 @@ export default {
         'fade-in': { from: { opacity: 0, transform: 'translateY(4px)' }, to: { opacity: 1, transform: 'none' } },
         activity: { from: { transform: 'translateX(-100%)' }, to: { transform: 'translateX(300%)' } },
         // Something is waiting for a decision: a slow glow, rays around the count, and a bell that rings now and then.
+        blink: { '0%, 100%': { opacity: 1 }, '50%': { opacity: 0.2 } },
         'alert-glow': { '0%, 100%': { opacity: 0.35 }, '50%': { opacity: 1 } },
         'alert-rays': { '0%, 100%': { opacity: 0.25, transform: 'scale(.86)' }, '50%': { opacity: 1, transform: 'scale(1)' } },
         'alert-ring': { '0%, 30%, 100%': { transform: 'rotate(0)' }, '5%, 15%, 25%': { transform: 'rotate(14deg)' }, '10%, 20%': { transform: 'rotate(-14deg)' } },
       },
-      animation: { 'fade-in': 'fade-in .18s ease-out', activity: 'activity 1.1s ease-in-out infinite',
+      animation: { blink: 'blink 1.2s ease-in-out infinite', 'fade-in': 'fade-in .18s ease-out', activity: 'activity 1.1s ease-in-out infinite',
         'alert-glow': 'alert-glow 2s ease-in-out infinite',
         'alert-rays': 'alert-rays 2s ease-in-out infinite',
         'alert-ring': 'alert-ring 3s ease-in-out infinite',

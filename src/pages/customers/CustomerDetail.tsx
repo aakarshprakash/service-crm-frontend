@@ -7,7 +7,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { useApiMutation } from '@/lib/hooks';
 import { date, label, moneyWhole } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { unitLabel, type Customer, type CustomerProduct, type Job } from '@/lib/types';
+import { unitLabel, type Customer, type CustomerProduct, type Invoice, type Job } from '@/lib/types';
 import { Avatar, Badge, Button, Card, ConfirmDialog, EmptyState, Modal, QueryState } from '@/components/ui';
 import { MapEmbed, StatusBadge } from '@/components/domain';
 import { HardDeleteButton } from '@/components/HardDelete';
@@ -16,9 +16,11 @@ import { CustomerForm, emptyProduct, ProductFields, productPayload, type Custome
 
 interface CustomerView {
   customer: Customer & { products: CustomerProduct[] };
-  jobs: (Job & { invoice?: { invoice_number: string; total_amount: number; balance_amount: number; payment_status: string } | null })[];
+  jobs: Job[];
   outstanding: number;
 }
+
+const sum = (invoices: Invoice[], k: 'total_amount' | 'balance_amount') => invoices.reduce((t, i) => t + i[k], 0);
 
 function Kpi({ icon, tone, label: text, value, small }: { icon: ReactNode; tone: string; label: string; value: ReactNode; small?: boolean }) {
   return (
@@ -157,10 +159,10 @@ export default function CustomerDetail() {
                             </td>
                             <td className="hidden whitespace-nowrap px-5 py-3 text-slate-700 md:table-cell">{j.technician?.name ?? <span className="text-slate-400">Not assigned</span>}</td>
                             <td className="hidden whitespace-nowrap px-5 py-3 text-right tabular-nums sm:table-cell">
-                              {j.invoice ? (
+                              {j.invoices?.length ? (
                                 <>
-                                  <p className="text-slate-900">{moneyWhole(j.invoice.total_amount)}</p>
-                                  {j.invoice.balance_amount > 0 ? <p className="text-xs font-medium text-red-700">{moneyWhole(j.invoice.balance_amount)} due</p> : <p className="text-xs text-emerald-700">Paid</p>}
+                                  <p className="text-slate-900">{moneyWhole(sum(j.invoices, 'total_amount'))}</p>
+                                  {sum(j.invoices, 'balance_amount') > 0 ? <p className="text-xs font-medium text-red-700">{moneyWhole(sum(j.invoices, 'balance_amount'))} due</p> : <p className="text-xs text-emerald-700">Paid</p>}
                                 </>
                               ) : (
                                 <span className="text-slate-400">—</span>

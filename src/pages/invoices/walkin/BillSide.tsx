@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QrCode } from "lucide-react";
-import { money, toMajor } from "@/lib/format";
+import { money, today, toMajor } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button, Field, Input, SegmentTick, segmentFocus, segmentItem, segmentTrack } from "@/components/ui";
 
@@ -13,7 +13,8 @@ export function Choice<T extends string | boolean>({
   columns = 2,
 }: {
   label: string;
-  value: T;
+  /** null: nothing chosen yet. */
+  value: T | null;
   onChange: (v: T) => void;
   options: readonly (readonly [T, string])[];
   /** 5: one row on wider screens, three across on phones. */
@@ -178,6 +179,8 @@ export function Payment({
   reference,
   onReference,
   errorOf,
+  receivedOn,
+  onReceivedOn,
   onShowUpi,
   saving,
   canSubmit,
@@ -191,6 +194,9 @@ export function Payment({
   reference: string;
   onReference: (v: string) => void;
   errorOf: (field: string) => string | undefined;
+  /** The day the money was received (YYYY-MM-DD). */
+  receivedOn: string;
+  onReceivedOn: (v: string) => void;
   onShowUpi: () => void;
   saving: boolean;
   canSubmit: boolean;
@@ -223,24 +229,31 @@ export function Payment({
               later.
             </p>
           ) : (
-            <Field
-              label="Amount received"
-              error={errorOf("amount_paid") ?? errorOf("amount")}
-            >
-              <div className="relative">
-                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-slate-400">
-                  ₹
-                </span>
-                <Input
-                  inputMode="decimal"
-                  className="pl-7 tabular-nums"
-                  value={paid ?? toMajor(total)}
-                  onChange={(e) =>
-                    onPaid(e.target.value.replace(/[^\d.]/g, ""))
-                  }
-                />
-              </div>
-            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Amount received"
+                error={errorOf("amount_paid") ?? errorOf("amount")}
+              >
+                <div className="relative">
+                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-slate-400">
+                    ₹
+                  </span>
+                  <Input
+                    inputMode="decimal"
+                    className="pl-7 tabular-nums"
+                    value={paid ?? toMajor(total)}
+                    onChange={(e) =>
+                      onPaid(e.target.value.replace(/[^\d.]/g, ""))
+                    }
+                  />
+                </div>
+              </Field>
+              {received > 0 && (
+                <Field label="Received on" error={errorOf("paid_on")}>
+                  <Input type="date" value={receivedOn} max={today()} onChange={(e) => onReceivedOn(e.target.value)} />
+                </Field>
+              )}
+            </div>
           )}
           {method === "upi" && received > 0 && (
             <Button

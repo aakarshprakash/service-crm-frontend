@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { AuthProvider, homePath, useAuth } from '@/auth/AuthProvider';
 import { AppShell } from '@/components/layout/AppShell';
+import { OpenNotification } from '@/components/BrowserNotifications';
 import { ForcePasswordChange } from '@/components/ForcePasswordChange';
 import { Spinner, Toaster } from '@/components/ui';
 import type { Role } from '@/lib/types';
@@ -51,6 +52,10 @@ const LeaveRequests = lazy(() => import('@/pages/hr/LeaveRequests'));
 const EmployeesPage = lazy(() => import('@/pages/hr/EmployeesPage'));
 const PayrollPage = lazy(() => import('@/pages/hr/PayrollPage'));
 const PayrollRunDetail = lazy(() => import('@/pages/hr/PayrollRunDetail'));
+const PayslipDetail = lazy(() => import('@/pages/hr/PayslipDetail'));
+const EmployeeDetail = lazy(() => import('@/pages/hr/EmployeeDetail'));
+const SalaryAdvancesPage = lazy(() => import('@/pages/hr/SalaryAdvancesPage'));
+const SalaryComponentsPage = lazy(() => import('@/pages/hr/SalaryComponentsPage'));
 const MyHr = lazy(() => import('@/pages/hr/MyHr'));
 const InventoryPage = lazy(() => import('@/pages/inventory/InventoryPage'));
 const SparesOverview = lazy(() => import('@/pages/spares/OverviewPage'));
@@ -165,6 +170,7 @@ export default function App() {
 
             <Route element={<RequireAuth><AppShell /></RequireAuth>}>
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/notification" element={<OpenNotification />} />
 
               <Route path="/dashboard" element={<Office ability="dashboard.view"><Dashboard /></Office>} />
               <Route path="/approvals" element={<Office ability="dashboard.view"><ApprovalsPage /></Office>} />
@@ -211,6 +217,10 @@ export default function App() {
               <Route path="/hr/employees" element={<Office ability="payroll.manage"><EmployeesPage /></Office>} />
               <Route path="/hr/payroll" element={<Office ability="payroll.manage"><PayrollPage /></Office>} />
               <Route path="/hr/payroll/:id" element={<Office ability="payroll.manage"><PayrollRunDetail /></Office>} />
+              <Route path="/hr/payroll/:id/payslips/:slipId" element={<Office ability="payroll.manage"><PayslipDetail /></Office>} />
+              <Route path="/hr/employees/:id" element={<Office ability="payroll.manage"><EmployeeDetail /></Office>} />
+              <Route path="/hr/salary-advances" element={<Office ability="payroll.manage"><SalaryAdvancesPage /></Office>} />
+              <Route path="/hr/salary-components" element={<Office ability="payroll.manage"><SalaryComponentsPage /></Office>} />
               <Route path="/me" element={<Office ability="self.service"><MyHr /></Office>} />
               <Route path="/inventory" element={<Office ability="inventory.view"><InventoryPage /></Office>} />
               <Route path="/spares" element={<Office ability="spares.view"><SparesOverview /></Office>} />

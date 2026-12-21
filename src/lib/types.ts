@@ -13,7 +13,7 @@ export const ROLE_SUMMARY: Record<string, string> = {
   head_engineer: 'Supervises technicians: all jobs and assignment, team, attendance and leave, stock view.',
   hr_executive: 'Employees, attendance corrections, leave approval and payroll.',
   store_keeper: 'Stock and assets: items, stock in/out, issuing parts.',
-  service_tracker: 'Call centre: customers and jobs, follow-ups and reports.',
+  service_tracker: 'Call centre: customers and jobs, follow-ups, reports, and technicians’ cancel and resume requests.',
   technician: 'Technician app: own jobs, visits, punch, cash and parts.',
 };
 export type JobStatus = 'open' | 'in_progress' | 'pending' | 'part_pending' | 'cancel_requested' | 'completed' | 'cancelled';
@@ -46,6 +46,9 @@ export interface AuthUser {
   punch_status: 'in' | 'out';
   punched_at: string | null;
   two_factor_enabled: boolean;
+  two_factor_method?: 'app' | 'email' | null;
+  /** The company can switch two-step sign-in off in Settings. */
+  two_factor_allowed?: boolean;
   /** Signed in with a temporary password set by an admin: must choose their own first. */
   must_change_password?: boolean;
   abilities: string[];
@@ -136,9 +139,26 @@ export interface Visit {
   action_taken?: Named | null;
   assisted_staff?: Named | null;
   inventory_usage?: Usage[];
+  charges?: VisitCharge[];
+  invoice_id?: number | null;
   images?: JobImage[];
   job?: { id: number; crm_call_id: string };
 }
+
+/** A bill line that isn't from stock: a charge (bill head or typed in), or a part typed in by name. */
+export interface VisitCharge {
+  id: number;
+  type: 'service' | 'part';
+  bill_head_id: number | null;
+  description: string;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+  under_warranty?: boolean;
+  job_part_id?: number | null;
+}
+
+export interface BillHead { id: number; name: string; amount: number }
 
 export interface Usage {
   id: number;
@@ -166,6 +186,8 @@ export interface ExpenseClaim {
   expense_category_id: number;
   claim_date: string;
   amount: number;
+  /** The part their office wallet pays; only the rest comes off what they hand over. */
+  wallet_amount?: number;
   paid_from: 'cash_in_hand' | 'own_money';
   description: string | null;
   receipt_url: string | null;
@@ -201,6 +223,8 @@ export interface Payment {
   paid_at: string | null;
   remarks: string | null;
   collector?: Named | null;
+  /** Who typed it in; null on payments from before this was kept. */
+  enterer?: Named | null;
   cash_close_id: number | null;
 }
 
@@ -348,6 +372,10 @@ export interface Invoice {
   branch?: Named | null;
   payments?: Payment[];
   pay_link?: string;
+  /** On a job: made or edited by the office, so a visit's charges go on another bill. */
+  by_office?: boolean;
+  /** Made by the office before the visit, unpaid: the technician's bill starts with it and takes its number. */
+  is_prebill?: boolean;
   upi?: { account_id: number; name: string; vpa: string; payee_name: string; amount: number; link: string } | null;
 }
 
@@ -439,7 +467,10 @@ export interface Job {
   parts_count?: number;
   parts_to_order_count?: number;
   parts_waiting_count?: number;
+  /** The bill the next visit's charges go on. */
   invoice?: Invoice | null;
+  /** Every bill: the one from its visits and any the office made. */
+  invoices?: Invoice[];
   review?: { rating: number; comment: string | null } | null;
   parent?: { id: number; crm_call_id: string; status: JobStatus } | null;
   follow_ups?: { id: number; crm_call_id: string; status: JobStatus; scheduled_at: string | null }[];
@@ -531,6 +562,12 @@ export interface Lookups {
   /** Settings → Preferences → Jobs: the office may edit a completed job / set a job's status, with a reason. */
   job_edit_completed?: boolean;
   job_manual_status?: boolean;
+  /** Jobs without a technician blink in the Jobs list. */
+  job_blink_unassigned?: boolean;
+  /** The office can make a job's invoice before the visit. */
+  job_pre_invoice?: boolean;
+  /** What visits are charged for, with the usual amount (paise). */
+  bill_heads?: BillHead[];
   tech_app?: { show_leave: boolean; gst_bills?: boolean };
 }
 
@@ -620,11 +657,28 @@ export interface AttendanceSummary {
   extra_minutes?: number;
 }
 
+export type SalaryCalc = 'fixed' | 'percent_basic' | 'percent_gross';
+
 export interface SalaryComponent {
   name: string;
   type: 'earning' | 'deduction';
   amount: number;
+  /** Absent on salaries saved before percentages existed. */
+  calc?: SalaryCalc;
+  percent?: number | null;
 }
+
+export interface SalaryComponentMaster {
+  id: number;
+  name: string;
+  type: 'earning' | 'deduction';
+  calc: SalaryCalc;
+  amount: number;
+  percent: number;
+  is_active: boolean;
+}
+
+export type EmployeeStage = 'onboarding' | 'active' | 'notice' | 'exited';
 
 export interface EmployeeProfile {
   id: number;
@@ -643,6 +697,85 @@ export interface EmployeeProfile {
   ifsc: string | null;
   pan: string | null;
   uan: string | null;
+  stage: EmployeeStage;
+  /** Null when only the gross was entered (before basic pay was kept apart). */
+  basic_salary: number | null;
+  employment_type: string | null;
+  probation_ends_on: string | null;
+  date_of_birth: string | null;
+  personal_email: string | null;
+  address: string | null;
+  blood_group: string | null;
+  emergency_name: string | null;
+  emergency_relation: string | null;
+  emergency_phone: string | null;
+  esi_no: string | null;
+  resigned_on: string | null;
+  exit_type: string | null;
+  exit_reason: string | null;
+  shift?: Named | null;
+}
+
+export interface ChecklistItem {
+  key: string;
+  label: string;
+  done: boolean;
+  /** Ticked by itself from the records. */
+  auto: boolean;
+  manual: boolean;
+  detail: string | null;
+  at: string | null;
+  by: string | null;
+  /** Must be settled before an exit is completed. */
+  blocks: boolean;
+}
+
+export interface EmployeeDocument {
+  id: number;
+  type: string;
+  type_label: string;
+  title: string | null;
+  expires_on: string | null;
+  filename: string;
+  mime: string | null;
+  size: number;
+  created_at: string;
+  uploader?: Named | null;
+}
+
+export interface SalaryAdvance {
+  id: number;
+  user_id: number;
+  requested_amount: number;
+  amount: number;
+  outstanding: number;
+  recovered: number;
+  reason: string | null;
+  status: 'requested' | 'approved' | 'rejected' | 'cancelled' | 'paid' | 'closed';
+  months: number;
+  monthly_amount: number;
+  recover_from: string | null;
+  decision_note: string | null;
+  paid_on: string | null;
+  payment_method: string | null;
+  created_at: string;
+  user?: Named & { role?: Role };
+  decider?: Named | null;
+  monthly_salary?: number;
+  recoveries?: { id: number; amount: number; recovered_on: string | null; month: string | null; payroll_run_id: number | null; draft: boolean }[];
+}
+
+export interface EmployeeDetail {
+  user: { id: number; name: string; email: string | null; phone: string | null; role: Role; status: string; branch: string | null; last_login_at: string | null };
+  profile: EmployeeProfile;
+  checklist: ChecklistItem[];
+  balances: LeaveBalance[];
+  revisions: { id: number; effective_from: string; basic_salary: number | null; monthly_salary: number; reason: string | null; applied: boolean; creator?: Named | null }[];
+  documents: EmployeeDocument[];
+  document_types: Record<string, string>;
+  advances: SalaryAdvance[];
+  payslips: Payslip[];
+  assets: { id: number; asset_code: string; name: string; serial_no: string | null }[];
 }
 
 export interface Payslip {
@@ -666,6 +799,15 @@ export interface Payslip {
   other_deduction: number;
   net_pay: number;
   note: string | null;
+  adjustments?: { name: string; type: 'earning' | 'deduction'; amount: number }[] | null;
+  advance_recovery?: number;
+  advance_outstanding?: number;
+  advance_manual?: boolean;
+  lop_manual?: boolean;
+  employee_code?: string | null;
+  designation?: string | null;
+  no_bank?: boolean;
+  last_salary?: boolean;
   user?: Named & { role?: Role; branch?: Named | null };
   run?: { id: number; month: string; status: string; paid_at: string | null };
 }
@@ -684,6 +826,8 @@ export interface PayrollRun {
   payslips_count?: number;
   creator?: Named | null;
   payslips?: Payslip[];
+  /** On a draft: who worked that month but isn't on it, and why. */
+  missing?: { user_id: number; name: string; reason: 'no_salary' | 'left_out' | 'new' }[];
 }
 
 export type AssetStatus = 'available' | 'assigned' | 'under_repair' | 'lost' | 'retired';
@@ -816,10 +960,52 @@ export interface CashClose {
   deposits?: { id: number; amount: number; deposited_to: string; reference_no: string | null; deposit_date: string; remarks: string | null; recorder?: Named }[];
 }
 
+/** The money in a technician's office wallet. `held`: promised to expenses waiting for approval. */
+export interface WalletBalance {
+  balance: number;
+  held: number;
+  available: number;
+}
+
+/** One movement of a wallet: money in, money given back, or an expense paid from it. */
+export interface WalletRow {
+  key: string;
+  id: number;
+  type: 'topup' | 'return' | 'expense';
+  /** Expenses only: one still waiting has not left the wallet yet. */
+  status: 'pending' | 'approved' | null;
+  date: string;
+  amount: number;
+  /** The whole bill, when it is an expense: the wallet may pay only part of it. */
+  claim_amount: number | null;
+  method: ExpenseMethod | null;
+  reference_no: string | null;
+  category: string | null;
+  note: string | null;
+  by: string | null;
+  call_id: string | null;
+}
+
+/** A wallet on one day, shown beside that day's cash. It is in none of the cash figures. */
+export interface WalletDay {
+  opening: number;
+  added: number;
+  returned: number;
+  spent: number;
+  closing: number;
+  held: number;
+  rows: WalletRow[];
+  now: WalletBalance;
+}
+
 export interface CashSummaryClaim {
   id: number;
   claim_date: string;
+  /** What comes off this hand-over: the bill less what their wallet paid. */
   amount: number;
+  /** The whole bill. */
+  claim_amount?: number;
+  wallet_amount?: number;
   status: 'pending' | 'approved';
   category: string | null;
   job_id?: number | null;
@@ -860,8 +1046,12 @@ export interface CashSummary {
   /** Cash the office gave them: added to their balance, their expenses (claims and what the office entered) come off it. Below zero, the office owes them. */
   advances?: number;
   advance_rows?: CashAdvanceRow[];
+  /** Their office wallet that day, for information. Null when they never had one. */
+  wallet?: WalletDay | null;
   expected_in_hand: number;
   pending_dates: string[];
+  /** Cash and cheques taken after the day was handed over: they go on the next hand-over. */
+  after_close?: number;
   payments: {
     id: number;
     receipt_number: string | null;

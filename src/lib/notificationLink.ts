@@ -26,6 +26,8 @@ export function notificationPath(n: Pick<NotificationItem, 'type' | 'data'>, { r
   if (close) return can('cash.verify') ? `/accounts/cash-close/${close}` : null;
 
   switch (n.type) {
+    case 'wallet_updated':
+      return tech ? '/tech/cash' : null;
     case 'low_stock':
       return '/inventory?tab=stock&low_stock=1';
     case 'export_ready':
@@ -40,6 +42,12 @@ export function notificationPath(n: Pick<NotificationItem, 'type' | 'data'>, { r
       return '/hr/leave';
     case 'approvals_waiting':
       return '/approvals';
+    case 'salary_advance_requested':
+      return can('payroll.manage') ? '/hr/salary-advances' : null;
+    case 'employee_exited':
+      return can('users.manage') ? `/team/${id('user_id')}` : null;
+    case 'salary_advance_decided':
+    case 'payslip_ready':
     case 'leave_decided':
     case 'auto_punch_out':
       return tech ? '/tech/me' : '/me';
