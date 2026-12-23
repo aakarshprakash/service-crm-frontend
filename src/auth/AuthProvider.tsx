@@ -26,6 +26,8 @@ export function homePath(user: AuthUser | null): string {
       return '/tech';
     case 'customer':
       return `/portal/${user.tenant?.slug ?? ''}`;
+    case 'staff':
+      return '/me'; // no dashboard access: /dashboard would bounce back here forever
     default:
       return '/dashboard';
   }
