@@ -366,6 +366,33 @@ function VisitItem({ job, visit: v, n }: { job: Job; visit: Visit; n: number }) 
   );
 }
 
+/** Before a job is completed the feedback card only carries the External CRM call ID; saved through the normal job update. */
+function ExternalIdOnlyCard({ job, canEdit }: { job: Job; canEdit: boolean }) {
+  const [value, setValue] = useState(job.external_call_id ?? '');
+  const m = useApiMutation((body: object) => api.patch(`/jobs/${job.id}`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs']] });
+  const changed = value.trim() !== (job.external_call_id ?? '');
+
+  if (!canEdit && !job.external_call_id) return null;
+  return (
+    <Card title="Customer feedback">
+      {canEdit ? (
+        <div className="space-y-4">
+          <Field label="External CRM call ID" hint="The brand’s complaint number, if any. It must not be on another job." error={fieldError(m.error, 'external_call_id')}>
+            <Input maxLength={50} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />
+          </Field>
+          <Button size="sm" loading={m.isPending} disabled={!changed} onClick={() => m.mutate({ external_call_id: value.trim() || null })}>
+            Save
+          </Button>
+        </div>
+      ) : (
+        <div className="text-sm">
+          <Row k="External CRM call ID" v={job.external_call_id} />
+        </div>
+      )}
+    </Card>
+  );
+}
+
 /**
  * Customer feedback on a completed job. The form is always visible so the office can record or update
  * feedback at any time — no dialog, no extra click.
@@ -376,7 +403,8 @@ function FeedbackCard({ job, canMark }: { job: Job; canMark: boolean }) {
   const [externalId, setExternalId] = useState(job.external_call_id ?? '');
   const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/feedback`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['job-quick-counts']] });
 
-  if (job.status !== 'completed' && !job.review && !job.feedback_taken_at) return null;
+  // Not completed yet: nothing to collect, but the External CRM call ID is still shown (and editable) in every status.
+  if (job.status !== 'completed' && !job.review && !job.feedback_taken_at) return <ExternalIdOnlyCard job={job} canEdit={canMark && !isClosed(job)} />;
 
   // Same rule as the Jobs list badge and filter: collected once staff marked it or the customer rated it.
   const pending = !isFeedbackCollected(job);
