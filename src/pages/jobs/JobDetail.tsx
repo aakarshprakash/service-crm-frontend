@@ -104,7 +104,6 @@ export default function JobDetail() {
             title={
               <span className="flex flex-wrap items-center gap-3">
                 Job card {job.crm_call_id} <StatusBadge status={job.status} /> <PriorityBadge priority={job.priority} />
-                {job.external_call_id && <span className="text-sm font-normal text-slate-500">External CRM call ID {job.external_call_id}</span>}
               </span>
             }
             description={loggedLine(job)}
@@ -374,6 +373,7 @@ function VisitItem({ job, visit: v, n }: { job: Job; visit: Visit; n: number }) 
 function FeedbackCard({ job, canMark }: { job: Job; canMark: boolean }) {
   const [code, setCode] = useState(job.customer_satisfaction_code ?? '');
   const [note, setNote] = useState(job.feedback_note ?? '');
+  const [externalId, setExternalId] = useState(job.external_call_id ?? '');
   const m = useApiMutation((body: object) => api.post(`/jobs/${job.id}/feedback`, body), { toastValidation: false, invalidate: [['job', String(job.id)], ['jobs'], ['job-quick-counts']] });
 
   if (job.status !== 'completed' && !job.review && !job.feedback_taken_at) return null;
@@ -381,10 +381,16 @@ function FeedbackCard({ job, canMark }: { job: Job; canMark: boolean }) {
   // Same rule as the Jobs list badge and filter: collected once staff marked it or the customer rated it.
   const pending = !isFeedbackCollected(job);
   // Has anything changed from what was saved?
-  const dirty = code.trim() !== (job.customer_satisfaction_code ?? '') || note.trim() !== (job.feedback_note ?? '');
+  const externalChanged = externalId.trim() !== (job.external_call_id ?? '');
+  const dirty = code.trim() !== (job.customer_satisfaction_code ?? '') || note.trim() !== (job.feedback_note ?? '') || externalChanged;
 
   return (
     <Card title="Customer feedback">
+      {!canMark && job.external_call_id && (
+        <div className="mb-3 text-sm">
+          <Row k="External CRM call ID" v={job.external_call_id} />
+        </div>
+      )}
       {job.review && (
         <div className="mb-3">
           <Stars rating={job.review.rating} size="md" />
@@ -400,6 +406,9 @@ function FeedbackCard({ job, canMark }: { job: Job; canMark: boolean }) {
               </p>
             </div>
           )}
+          <Field label="External CRM call ID" hint="The brand’s complaint number, if any. It must not be on another job." error={fieldError(m.error, 'external_call_id')}>
+            <Input maxLength={50} value={externalId} onChange={(e) => setExternalId(e.target.value)} autoComplete="off" />
+          </Field>
           <Field label="Customer Satisfaction Code" hint={pending ? 'The technician may have entered this during the visit.' : undefined} error={fieldError(m.error, 'customer_satisfaction_code')}>
             <Input maxLength={50} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="e.g. SAT12345" />
           </Field>
@@ -411,7 +420,7 @@ function FeedbackCard({ job, canMark }: { job: Job; canMark: boolean }) {
               Collected {dateTime(job.feedback_taken_at)}{job.feedback_taker ? ` by ${job.feedback_taker.name}` : ''}
             </p>
           )}
-          <Button size="sm" loading={m.isPending} disabled={!dirty && !pending} onClick={() => m.mutate({ customer_satisfaction_code: code.trim() || null, note: note.trim() || null })}>
+          <Button size="sm" loading={m.isPending} disabled={!dirty && !pending} onClick={() => m.mutate({ customer_satisfaction_code: code.trim() || null, note: note.trim() || null, ...(externalChanged && { external_call_id: externalId.trim() || null }) })}>
             {pending ? 'Mark feedback collected' : 'Update feedback'}
           </Button>
         </div>
