@@ -483,6 +483,8 @@ export interface StaffUser {
   email: string | null;
   phone: string | null;
   role: Role;
+  /** Extra office roles: they add abilities; the main role still decides the app and home page. */
+  extra_roles?: Role[] | null;
   status: 'active' | 'inactive' | 'invited';
   branch_id: number | null;
   branch?: Named | null;
