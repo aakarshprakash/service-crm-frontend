@@ -1,13 +1,10 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Phone } from 'lucide-react';
-import { api, type Envelope, type Paginated } from '@/lib/api';
-import { date, money } from '@/lib/format';
-import { cn } from '@/lib/utils';
-import type { Invoice } from '@/lib/types';
-import { Badge, Card, DataTable, EmptyState, FilterBar, Modal, PageHeader, QueryState, SearchInput, StatCard } from '@/components/ui';
-import { StatusBadge } from '@/components/domain';
+import { ChevronRight } from 'lucide-react';
+import { api, type Envelope } from '@/lib/api';
+import { money } from '@/lib/format';
+import { Badge, Card, DataTable, EmptyState, FilterBar, PageHeader, QueryState, SearchInput, StatCard } from '@/components/ui';
 
 type Buckets = { total: number; d0_30: number; d31_60: number; d61_90: number; d90_plus: number };
 interface Row extends Buckets {
@@ -20,7 +17,7 @@ interface Row extends Buckets {
 /** Who owes money, how much and for how long (aging by invoice date). */
 export default function ReceivablesPage() {
   const [search, setSearch] = useState('');
-  const [open, setOpen] = useState<Row | null>(null);
+  const navigate = useNavigate();
   const q = useQuery({
     queryKey: ['books', 'receivables', search],
     queryFn: () => api.get<Envelope<{ rows: Row[]; totals: Buckets; customers: number }>>('/books/receivables', { search }).then((r) => r.data),
@@ -29,7 +26,7 @@ export default function ReceivablesPage() {
 
   return (
     <>
-      <PageHeader title="Customer dues" description="Customers who still owe money, and for how long. Click a customer to see their bills and collect." />
+      <PageHeader title="Customer dues" description="Customers who still owe money, and for how long. Click a customer to see each unpaid bill, its job and how long it has been due." />
       <QueryState loading={q.isLoading} error={q.error} onRetry={q.refetch}>
         {t && (
           <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -47,7 +44,8 @@ export default function ReceivablesPage() {
           <DataTable
             rows={q.data?.rows.map((r) => ({ ...r, id: r.customer.id ?? 0 }))}
             loading={q.isFetching}
-            onRowClick={(r) => setOpen(r)}
+            // A deleted customer has no page to open.
+            onRowClick={(r) => r.customer.id && navigate(`/accounts/receivables/${r.customer.id}`)}
             rowClassName={(r) => (r.oldest_days > 90 ? 'bg-red-50/40' : undefined)}
             empty={<EmptyState title="Nothing outstanding" message="Every invoice is fully paid." />}
             columns={[
@@ -65,62 +63,27 @@ export default function ReceivablesPage() {
                   </div>
                 ),
               },
-              ...(['d0_30', 'd31_60', 'd61_90', 'd90_plus'] as const).map((k, i) => ({
-                key: k,
-                header: ['0–30', '31–60', '61–90', '90+'][i],
-                hideOnMobile: true,
-                className: cn('text-right tabular-nums', k === 'd90_plus' && 'text-red-700'),
-                headerClassName: 'text-right',
-                render: (r: Row) => (r[k] ? money(r[k]) : <span className="text-slate-300">—</span>),
-              })),
               { key: 'total', header: 'Total due', className: 'text-right tabular-nums font-semibold', headerClassName: 'text-right', render: (r) => money(r.total) },
               {
-                key: 'call',
+                key: 'manage',
                 header: '',
-                className: 'w-10',
+                className: 'w-28 text-right',
                 render: (r) =>
-                  r.customer.phone ? (
-                    <a href={`tel:${r.customer.phone}`} onClick={(e) => e.stopPropagation()} className="text-slate-400 hover:text-brand-700" aria-label={`Call ${r.customer.name}`}>
-                      <Phone className="h-4 w-4" />
-                    </a>
+                  r.customer.id ? (
+                    <Link
+                      to={`/accounts/receivables/${r.customer.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                    >
+                      Manage <ChevronRight className="h-4 w-4" />
+                    </Link>
                   ) : null,
               },
             ]}
           />
         </Card>
       </QueryState>
-      {open && <CustomerInvoices row={open} onClose={() => setOpen(null)} />}
     </>
   );
 }
 
-function CustomerInvoices({ row, onClose }: { row: Row; onClose: () => void }) {
-  const q = useQuery({
-    queryKey: ['invoices', 'due', row.customer.id],
-    queryFn: () => api.get<Paginated<Invoice>>('/invoices', { customer_id: row.customer.id, payment_status: 'unpaid,partial', per_page: 50 }),
-  });
-  return (
-    <Modal open onClose={onClose} size="xl" title={`${row.customer.name} owes ${money(row.total)}`} description="Open an invoice to record a payment, send a reminder or show a UPI QR.">
-      <DataTable
-        rows={q.data?.data}
-        loading={q.isLoading}
-        columns={[
-          {
-            key: 'no',
-            header: 'Invoice',
-            render: (i) => (
-              <Link to={`/invoices/${i.id}`} className="font-medium text-brand-700 hover:underline">
-                {i.invoice_number}
-              </Link>
-            ),
-          },
-          { key: 'date', header: 'Date', render: (i) => date(i.generated_at) },
-          { key: 'job', header: 'Job', hideOnMobile: true, render: (i) => (i.source === 'walk_in' ? 'Walk-in' : i.job?.crm_call_id) },
-          { key: 'total', header: 'Total', className: 'text-right tabular-nums', headerClassName: 'text-right', render: (i) => money(i.total_amount) },
-          { key: 'bal', header: 'Balance', className: 'text-right tabular-nums font-medium text-red-700', headerClassName: 'text-right', render: (i) => money(i.balance_amount) },
-          { key: 's', header: '', render: (i) => <StatusBadge status={i.payment_status} /> },
-        ]}
-      />
-    </Modal>
-  );
-}

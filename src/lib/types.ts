@@ -1,9 +1,9 @@
 export type Role =
   | 'super_admin' | 'admin' | 'coordinator' | 'accountant' | 'head_engineer' | 'hr_executive' | 'store_keeper' | 'service_tracker'
-  | 'technician' | 'customer';
+  | 'staff' | 'technician' | 'customer';
 
 /** Roles a company admin can give staff, in the order they are offered. */
-export const STAFF_ROLES: Role[] = ['technician', 'head_engineer', 'coordinator', 'service_tracker', 'accountant', 'store_keeper', 'hr_executive', 'admin'];
+export const STAFF_ROLES: Role[] = ['technician', 'staff', 'head_engineer', 'coordinator', 'service_tracker', 'accountant', 'store_keeper', 'hr_executive', 'admin'];
 
 /** What each staff role can do, shown when choosing a role. */
 export const ROLE_SUMMARY: Record<string, string> = {
@@ -15,6 +15,7 @@ export const ROLE_SUMMARY: Record<string, string> = {
   store_keeper: 'Stock and assets: items, stock in/out, issuing parts.',
   service_tracker: 'Call centre: customers and jobs, follow-ups, reports, and technicians’ cancel and resume requests.',
   technician: 'Technician app: own jobs, visits, punch, cash and parts.',
+  staff: 'Only their own attendance: punch in and out, leave, salary advance and payslips.',
 };
 export type JobStatus = 'open' | 'in_progress' | 'pending' | 'part_pending' | 'cancel_requested' | 'completed' | 'cancelled';
 export type Priority = 'low' | 'medium' | 'high';
@@ -482,6 +483,8 @@ export interface StaffUser {
   email: string | null;
   phone: string | null;
   role: Role;
+  /** Extra office roles: they add abilities; the main role still decides the app and home page. */
+  extra_roles?: Role[] | null;
   status: 'active' | 'inactive' | 'invited';
   branch_id: number | null;
   branch?: Named | null;
