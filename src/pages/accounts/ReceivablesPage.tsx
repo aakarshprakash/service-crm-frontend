@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Phone } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { money } from '@/lib/format';
-import { cn } from '@/lib/utils';
 import { Badge, Card, DataTable, EmptyState, FilterBar, PageHeader, QueryState, SearchInput, StatCard } from '@/components/ui';
 
 type Buckets = { total: number; d0_30: number; d31_60: number; d61_90: number; d90_plus: number };
@@ -64,24 +63,20 @@ export default function ReceivablesPage() {
                   </div>
                 ),
               },
-              ...(['d0_30', 'd31_60', 'd61_90', 'd90_plus'] as const).map((k, i) => ({
-                key: k,
-                header: ['0–30', '31–60', '61–90', '90+'][i],
-                hideOnMobile: true,
-                className: cn('text-right tabular-nums', k === 'd90_plus' && 'text-red-700'),
-                headerClassName: 'text-right',
-                render: (r: Row) => (r[k] ? money(r[k]) : <span className="text-slate-300">—</span>),
-              })),
               { key: 'total', header: 'Total due', className: 'text-right tabular-nums font-semibold', headerClassName: 'text-right', render: (r) => money(r.total) },
               {
-                key: 'call',
+                key: 'manage',
                 header: '',
-                className: 'w-10',
+                className: 'w-28 text-right',
                 render: (r) =>
-                  r.customer.phone ? (
-                    <a href={`tel:${r.customer.phone}`} onClick={(e) => e.stopPropagation()} className="text-slate-400 hover:text-brand-700" aria-label={`Call ${r.customer.name}`}>
-                      <Phone className="h-4 w-4" />
-                    </a>
+                  r.customer.id ? (
+                    <Link
+                      to={`/accounts/receivables/${r.customer.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                    >
+                      Manage <ChevronRight className="h-4 w-4" />
+                    </Link>
                   ) : null,
               },
             ]}
