@@ -43,6 +43,7 @@ const AccountsPage = lazy(() => import('@/pages/accounts/AccountsPage'));
 const CashCloseDetail = lazy(() => import('@/pages/accounts/CashCloseDetail'));
 const AccountsOverview = lazy(() => import('@/pages/accounts/AccountsOverview'));
 const ReceivablesPage = lazy(() => import('@/pages/accounts/ReceivablesPage'));
+const CustomerDuesPage = lazy(() => import('@/pages/accounts/CustomerDuesPage'));
 const ReceiptsPage = lazy(() => import('@/pages/accounts/ReceiptsPage'));
 const ProfitLossPage = lazy(() => import('@/pages/accounts/ProfitLossPage'));
 const HrToday = lazy(() => import('@/pages/hr/HrToday'));
@@ -193,6 +194,7 @@ export default function App() {
               {/* Accounts (v2.1) */}
               <Route path="/accounts" element={<Office ability="accounts.view"><AccountsOverview /></Office>} />
               <Route path="/accounts/receivables" element={<Office ability="accounts.view"><ReceivablesPage /></Office>} />
+              <Route path="/accounts/receivables/:customerId" element={<Office ability="accounts.view"><CustomerDuesPage /></Office>} />
               <Route path="/accounts/receipts" element={<Office ability="payments.record"><ReceiptsPage /></Office>} />
               <Route path="/accounts/register" element={<Office ability="accounts.view"><RegisterPage /></Office>} />
               <Route path="/accounts/income" element={<Office ability="expenses.manage"><IncomePage /></Office>} />
