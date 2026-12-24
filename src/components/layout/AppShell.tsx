@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-query';
 import {
   Bell, Boxes, Building2, CalendarCheck, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardList, CreditCard, FileBarChart, FileSignature, Gauge, Hammer, Home, Inbox, Landmark,
-  LayoutDashboard, ListChecks, LogIn, LogOut, MapPin, Menu, Package, PackageCheck, Receipt, Settings, ShieldCheck, Sparkles, UserCircle, Users, UsersRound, Wallet, WifiOff, Wrench, X,
+  LayoutDashboard, ListChecks, LogIn, LogOut, MapPin, Menu, Package, PackageCheck, Receipt, Settings, SlidersHorizontal, Sparkles, UserCircle, Users, Wallet, WifiOff, Wrench, X,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { api, setToken } from '@/lib/api';
@@ -215,24 +215,46 @@ function useNav(): NavSection[] {
       label: t('section.people'),
       items: [
         {
-          to: '/hr',
-          label: t('nav.hr'),
-          icon: icon(UsersRound),
-          show: can('hr.view') || can('leave.approve') || can('payroll.manage'),
-          code: 'H',
+          to: '/hr/employees',
+          label: t('nav.groupPeopleTeams'),
+          icon: icon(Users),
+          show: can('payroll.manage') || can('users.view'),
           children: [
-            { to: '/hr', label: t('nav.hrToday'), show: can('hr.view'), end: true, code: 'H1', tone: 'people' },
-            { to: '/hr/trips', label: t('nav.trips'), show: can('hr.view'), code: 'H2', tone: 'people' },
-            { to: '/hr/attendance', label: t('nav.attendance'), show: can('hr.view'), code: 'H3', tone: 'people' },
-            { to: '/hr/leave', label: t('nav.leave'), show: can('leave.approve'), code: 'H4', tone: 'people' },
-            { to: '/hr/employees', label: t('nav.employees'), show: can('payroll.manage'), code: 'H5', tone: 'people' },
-            { to: '/hr/payroll', label: t('nav.payroll'), show: can('payroll.manage'), code: 'H6', tone: 'people' },
-            { to: '/hr/salary-advances', label: t('nav.salaryAdvances'), show: can('payroll.manage'), code: 'H7', tone: 'people' },
-            { to: '/hr/salary-components', label: t('nav.salaryComponents'), show: can('payroll.manage'), code: 'H8', tone: 'people' },
+            { to: '/hr/employees', label: t('nav.employees'), show: can('payroll.manage'), code: 'H7', tone: 'reports' },
+            { to: '/team', label: t('nav.team'), show: can('users.view'), code: 'U', tone: 'reports' },
           ],
         },
-        { to: '/team', code: 'U', label: t('nav.team'), icon: icon(ShieldCheck), show: can('users.view') },
-        { to: '/me', code: 'M', label: t('nav.me'), icon: icon(CalendarCheck), show: can('self.service') },
+        {
+          to: '/hr',
+          label: t('nav.groupAttendanceLeave'),
+          icon: icon(CalendarCheck),
+          show: can('hr.view') || can('leave.approve'),
+          children: [
+            { to: '/hr', label: t('nav.hrToday'), show: can('hr.view'), end: true, code: 'H1', tone: 'daily' },
+            { to: '/hr/attendance', label: t('nav.attendance'), show: can('hr.view'), code: 'H3', tone: 'daily' },
+            { to: '/hr/trips', label: t('nav.trips'), show: can('hr.view'), code: 'H2', tone: 'daily' },
+            { to: '/hr/leave', label: t('nav.leave'), show: can('leave.approve'), code: 'H4', tone: 'daily' },
+          ],
+        },
+        {
+          to: '/hr/payroll',
+          label: t('nav.groupPayroll'),
+          icon: icon(Wallet),
+          show: can('payroll.manage'),
+          children: [
+            { to: '/hr/payroll', label: t('nav.payroll'), show: true, code: 'H5', tone: 'in' },
+            { to: '/hr/salary-advances', label: t('nav.salaryAdvances'), show: true, code: 'H6', tone: 'in' },
+            { to: '/hr/salary-components', label: t('nav.salaryComponents'), show: true, code: 'H8', tone: 'in' },
+          ],
+        },
+        {
+          to: '/hr/rules',
+          label: t('nav.hrSettings'),
+          icon: icon(SlidersHorizontal),
+          show: can('settings.manage'),
+          children: [{ to: '/hr/rules', label: t('nav.attendanceRules'), show: true, code: 'H9', tone: 'reports' }],
+        },
+        { to: '/me', code: 'M', label: t('nav.me'), icon: icon(UserCircle), show: can('self.service') },
       ],
     },
     {

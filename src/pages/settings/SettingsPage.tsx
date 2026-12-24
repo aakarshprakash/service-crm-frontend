@@ -2,21 +2,22 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowDown, ArrowUp, Building2, Camera, Copy, CreditCard, Database, Eye, FileText, GraduationCap, Hash, History, Mail, MapPin, MessageSquareText, Pencil, Plus, ReceiptText, Send, ShieldAlert, ShieldCheck, SlidersHorizontal, Smartphone, Trash2, Upload, Wallet, Wrench,
+  ArrowDown, ArrowUp, Building2, Clock, Camera, Copy, CreditCard, Database, Eye, FileText, GraduationCap, Hash, History, Mail, MessageSquareText, Pencil, Plus, ReceiptText, Send, ShieldAlert, ShieldCheck, SlidersHorizontal, Smartphone, Trash2, Upload, Wallet, Wrench,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { GSTIN_PATTERN, PAN_PATTERN } from '@/lib/india';
-import { api, ApiError, imageObjectUrl, type Envelope, type Paginated } from '@/lib/api';
+import { api, ApiError, imageObjectUrl, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
-import { fieldError, useApiMutation, useListQuery, useLookups, useStaffOptions } from '@/lib/hooks';
-import { date, dateTime, label, money, toMajor, toMinor } from '@/lib/format';
-import { getPosition } from '@/lib/utils';
+import { fieldError, useApiMutation, useListQuery } from '@/lib/hooks';
+import { dateTime, label, money } from '@/lib/format';
 import type { Named } from '@/lib/types';
-import { UpiQr, upiLink } from '@/components/upi';
-import { Badge, Button, Card, Checkbox, ConfirmDialog, DataTable, EmptyState, Field, FilterBar, Input, Modal, PageHeader, Pagination, QueryState, SearchInput, Select, Tabs, Textarea, Toggle, toast } from '@/components/ui';
+import { Badge, Button, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, Modal, PageHeader, Pagination, QueryState, Select, Tabs, Textarea, Toggle, toast } from '@/components/ui';
 import { StatusBadge } from '@/components/domain';
+import { AttendanceRules, type AttendanceSettings } from './AttendanceRules';
+import { ATTENDANCE_MASTERS, MasterData } from './MasterData';
+import { SaveBar, SettingGroup, SettingRow, TimeSettingRow } from './settingsParts';
 
-type Tab = 'company' | 'invoicing' | 'preferences' | 'photos' | 'master' | 'templates' | 'payments' | 'email' | 'logs' | 'audit';
+type Tab = 'company' | 'invoicing' | 'preferences' | 'attendance' | 'photos' | 'master' | 'templates' | 'payments' | 'email' | 'logs' | 'audit';
 
 type BillKind = 'gst' | 'non_gst';
 type NumberType = 'job' | 'invoice' | 'non_gst_invoice' | 'receipt';
@@ -55,7 +56,7 @@ interface SettingsData {
     tutorial_mode: boolean;
     auto_assign_max_jobs: number;
     auto_assign_on_duty_only: boolean;
-    attendance: { geofence: 'off' | 'flag' | 'enforce'; geofence_technicians: boolean; require_location: boolean; auto_punch_out_at?: string | null };
+    attendance: AttendanceSettings;
     jobs?: {
       require_signature: boolean; require_punch_in?: boolean; age_warning?: number; age_old?: number; age_critical?: number;
       resume_needs_approval?: boolean; auto_close_visits_at?: string | null; tech_hide_closed_after_days?: number;
@@ -87,7 +88,8 @@ const SECTIONS: { group: string; items: { value: Tab; label: string; hint: strin
   {
     group: 'Operations',
     items: [
-      { value: 'preferences', label: 'Preferences', hint: 'Jobs, cash, attendance', icon: SlidersHorizontal },
+      { value: 'preferences', label: 'Preferences', hint: 'Jobs, cash, numbering', icon: SlidersHorizontal },
+      { value: 'attendance', label: 'Attendance & pay rules', hint: 'Shifts, late, overtime, punching', icon: Clock },
       { value: 'photos', label: 'Job photos', hint: 'Photo sections in the technician app', icon: Camera },
       { value: 'master', label: 'Master data', hint: 'Brands, types, lists', icon: Database },
       { value: 'templates', label: 'Message templates', hint: 'SMS & WhatsApp text', icon: MessageSquareText },
@@ -168,8 +170,17 @@ export default function SettingsPage() {
                 {tab === 'company' && <Company data={q.data} />}
                 {tab === 'invoicing' && <Invoicing data={q.data} />}
                 {tab === 'preferences' && <Preferences data={q.data} />}
+                {tab === 'attendance' && <AttendanceRules />}
                 {tab === 'photos' && <PhotoSections data={q.data} />}
-                {tab === 'master' && <MasterData />}
+                {tab === 'master' && (
+                  <>
+                    <p className="mb-4 text-sm text-slate-500">
+                      Shifts, holidays and leave types are under{' '}
+                      <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => setParams({ tab: 'attendance' })}>Attendance & pay rules</button>.
+                    </p>
+                    <MasterData hide={ATTENDANCE_MASTERS} />
+                  </>
+                )}
                 {tab === 'templates' && <Templates />}
                 {tab === 'payments' && <Payments data={q.data} />}
                 {tab === 'email' && <EmailSettings data={q.data.email} />}
@@ -623,30 +634,6 @@ function Invoicing({ data }: { data: SettingsData }) {
   );
 }
 
-/**
- * The one way to save a settings page: a bar that appears only when something has changed,
- * so nobody has to hunt for the right Save button (or wonder whether a change was kept).
- */
-function SaveBar({ dirty, saving, onSave, onDiscard }: { dirty: boolean; saving: boolean; onSave: () => void; onDiscard: () => void }) {
-  if (!dirty && !saving) return null;
-  return (
-    <div className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 shadow-lift animate-fade-in">
-      <p className="flex items-center gap-2 text-sm font-medium text-amber-900">
-        <span className="h-2 w-2 rounded-full bg-amber-500" /> You have unsaved changes
-      </p>
-      <div className="flex gap-2">
-        <Button variant="secondary" onClick={onDiscard} disabled={saving}>
-          Discard
-        </Button>
-        <Button loading={saving} onClick={onSave}>
-          Save changes
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** A switch with a plain-language title and explanation. */
 /** Upload, preview or remove a company brand image (signature or stamp), stored privately like the logo. */
 function BrandUpload({ kind, label, has }: { kind: 'signature' | 'stamp'; label: string; has: boolean }) {
   const qc = useQueryClient();
@@ -696,52 +683,6 @@ function BrandUpload({ kind, label, has }: { kind: 'signature' | 'stamp'; label:
         )}
       </div>
     </div>
-  );
-}
-
-function SettingRow({ title, desc, checked, onChange, disabled, note }: { title: string; desc: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; note?: string }) {
-  return (
-    <div className="flex items-start justify-between gap-6 py-4 first:pt-0 last:pb-0">
-      <div>
-        <p className="text-sm font-medium text-slate-900">{title}</p>
-        <p className="mt-0.5 text-sm text-slate-500">{desc}</p>
-        {note && <p className="mt-1 text-xs font-medium text-amber-700">{note}</p>}
-      </div>
-      <Toggle checked={checked} onChange={onChange} disabled={disabled} label={title} />
-    </div>
-  );
-}
-
-/** A switch that, when on, takes a time of day (company time). Off saves null. */
-function TimeSettingRow({ title, desc, value, onChange, fallback, error }: { title: string; desc: string; value: string | null | undefined; onChange: (v: string | null) => void; fallback: string; error?: string }) {
-  return (
-    <div className="flex items-start justify-between gap-6 py-4 first:pt-0 last:pb-0">
-      <div>
-        <p className="text-sm font-medium text-slate-900">{title}</p>
-        <p className="mt-0.5 text-sm text-slate-500">{desc}</p>
-        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
-      </div>
-      <div className="flex shrink-0 items-center gap-3">
-        {value && <Input type="time" className="w-32" aria-label={`${title} time`} value={value} invalid={!!error} onChange={(ev) => onChange(ev.target.value || fallback)} />}
-        <Toggle checked={!!value} onChange={(on) => onChange(on ? fallback : null)} label={title} />
-      </div>
-    </div>
-  );
-}
-
-/** A titled group of settings with an icon. */
-function SettingGroup({ icon, title, desc, children }: { icon: ReactNode; title: string; desc: string; children: ReactNode }) {
-  return (
-    <Card padded={false}>
-      <div className="flex items-start gap-3 border-b border-slate-100 px-5 py-4">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700">{icon}</span>
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-          <p className="text-xs text-slate-500">{desc}</p>
-        </div>
-      </div>
-      <div className="divide-y divide-slate-100 px-5 py-4">{children}</div>
-    </Card>
   );
 }
 
@@ -1083,49 +1024,6 @@ function Preferences({ data }: { data: SettingsData }) {
         />
       </SettingGroup>
 
-      <SettingGroup icon={<MapPin className="h-4 w-4" />} title="Attendance" desc="Where staff are allowed to punch in. Set each branch’s location in Master data → Branches.">
-        <div className="flex items-start justify-between gap-6 py-4 first:pt-0">
-          <div>
-            <p className="text-sm font-medium text-slate-900">Punching away from the branch</p>
-            <p className="mt-0.5 text-sm text-slate-500">Allow it, allow it but mark it, or don’t allow it.</p>
-          </div>
-          <Select
-            className="w-48 shrink-0"
-            aria-label="Punching away from the branch"
-            value={s.attendance?.geofence ?? 'off'}
-            onChange={(ev) => setS({ ...s, attendance: { ...s.attendance, geofence: ev.target.value as 'off' | 'flag' | 'enforce' } })}
-          >
-            <option value="off">Allow</option>
-            <option value="flag">Allow, but mark it</option>
-            <option value="enforce">Don’t allow</option>
-          </Select>
-        </div>
-        <SettingRow
-          title="Same rule for technicians"
-          desc="Technicians usually start from customer sites, so they are free to punch anywhere unless you turn this on."
-          checked={!!s.attendance?.geofence_technicians}
-          onChange={(v) => setS({ ...s, attendance: { ...s.attendance, geofence_technicians: v } })}
-        />
-        <SettingRow
-          title="Location must be switched on"
-          desc="Don’t accept a punch if the phone or browser doesn’t share its location."
-          checked={!!s.attendance?.require_location}
-          onChange={(v) => setS({ ...s, attendance: { ...s.attendance, require_location: v } })}
-        />
-        <TimeSettingRow
-          title="Punch out anyone who forgot"
-          desc="Anyone still punched in at this time is punched out, recorded at this time and marked “auto”. They get a notification, and you can correct the day in the register."
-          value={s.attendance?.auto_punch_out_at}
-          fallback="21:00"
-          error={e('attendance.auto_punch_out_at')}
-          onChange={(v) => setS({ ...s, attendance: { ...s.attendance, auto_punch_out_at: v } })}
-        />
-        <details className="group py-4 last:pb-0">
-          <summary className="cursor-pointer list-none text-sm font-medium text-brand-700 hover:underline">What this means for your staff ›</summary>
-          <PunchRules attendance={s.attendance} punchBeforeVisit={s.jobs?.require_punch_in ?? true} />
-        </details>
-      </SettingGroup>
-
       <SettingGroup icon={<GraduationCap className="h-4 w-4" />} title="Help for new users" desc="Guidance shown across the app while your team learns it.">
         <SettingRow
           title="Show help tips"
@@ -1264,30 +1162,6 @@ function HardDeleteSetting() {
   );
 }
 
-const MASTER_TYPES = [
-  { key: 'bill-heads', label: 'Bill heads', hint: 'What you charge for on a visit, e.g. Service charge ₹800 or Site visit ₹300. Technicians pick one and the amount is filled in; they can change it or type another charge.' },
-  { key: 'action-taken-options', label: 'Action taken', hint: 'Outcome options technicians pick when closing a visit.' },
-  { key: 'complaint-types', label: 'Complaint types', hint: '' },
-  { key: 'complaint-summaries', label: 'Complaint summaries', hint: 'Optional sub-types under a complaint type.' },
-  { key: 'brands', label: 'Brands', hint: '' },
-  { key: 'categories', label: 'Product categories', hint: '' },
-  { key: 'products', label: 'Products / models', hint: '' },
-  { key: 'dealers', label: 'Dealers', hint: '' },
-  { key: 'branches', label: 'Branches', hint: 'Service centres / warehouses holding stock.' },
-  { key: 'service-locations', label: 'Service locations', hint: 'Areas you serve. Link technicians to each one so new jobs there can be auto-assigned.' },
-  { key: 'expense-categories', label: 'Expense categories', hint: 'Heads for recording expenses, e.g. Fuel, Rent, Salaries.' },
-  { key: 'income-categories', label: 'Income categories', hint: 'Kinds of money received without an invoice, e.g. Service charge (no bill), Scrap sale, Commission.' },
-  { key: 'upi-accounts', label: 'UPI accounts', hint: 'UPI IDs you collect into. They are printed as a “scan to pay” QR on invoices and shown to technicians when collecting.' },
-  { key: 'shifts', label: 'Shifts', hint: 'Working hours. Set a company default, and give staff their own under Workforce → Employees. Used to flag late arrival, early leaving and extra time; pay is not affected.' },
-  { key: 'leave-types', label: 'Leave types', hint: 'Types of leave staff can apply for, with a yearly quota (0 = not tracked). Unpaid leave is deducted in payroll.' },
-  { key: 'holidays', label: 'Holidays', hint: 'Company holidays. They are paid days off and not counted against leave.' },
-] as const;
-
-type MasterRow = Named & { amount?: number; start_time?: string; end_time?: string; grace_minutes?: number; is_active: boolean; model_name?: string; brand?: Named | null; category?: Named | null; complaint_type?: Named | null; complaint_type_id?: number | null; brand_id?: number | null; category_id?: number | null; contact?: string | null; phone?: string | null; code?: string | null; city?: string | null; address?: string | null; pincodes?: string | null; technicians?: Named[]; technicians_count?: number;
-  vpa?: string; payee_name?: string; is_default?: boolean; branch_id?: number | null; branch?: Named | null;
-  annual_quota?: number; is_paid?: boolean; date?: string; lat?: number | null; lng?: number | null; geofence_radius?: number | null };
-
-/** Plain-language result of the attendance settings above, for office staff and for technicians. */
 /** What technicians photograph on a visit. Changes reach the app by themselves: no new version to install. */
 function PhotoSections({ data }: { data: SettingsData }) {
   const saved = data.settings.photo_types ?? [];
@@ -1324,375 +1198,6 @@ function PhotoSections({ data }: { data: SettingsData }) {
       </Card>
       <SaveBar dirty={dirty} saving={m.isPending} onSave={() => m.mutate(undefined)} onDiscard={() => setRows(saved)} />
     </div>
-  );
-}
-
-function PunchRules({ attendance, punchBeforeVisit }: { attendance: SettingsData['settings']['attendance']; punchBeforeVisit: boolean }) {
-  const mode = attendance?.geofence ?? 'off';
-  const where = (applies: boolean) =>
-    !applies || mode === 'off'
-      ? 'from anywhere. Their location is saved with the punch so you can see it in Workforce → Today.'
-      : mode === 'flag'
-        ? 'from anywhere, but punches outside their branch radius are marked with an amber “outside” chip in Workforce → Today.'
-        : 'only within their branch radius. The app shows how far away they are and refuses the punch outside it.';
-  const location = attendance?.require_location || mode === 'enforce' ? ' Location (GPS) must be on.' : '';
-  return (
-    <div className="mt-2 rounded-lg bg-slate-50 p-4 text-sm text-slate-700">
-      <p className="mb-2 font-medium text-slate-900">How punching works with these settings</p>
-      <ul className="list-disc space-y-1.5 pl-5">
-        <li>
-          <b>Office staff</b> punch in {where(true)}
-          {location}
-        </li>
-        <li>
-          <b>Technicians</b> punch in {where(!!attendance?.geofence_technicians)}
-          {attendance?.geofence_technicians ? location : attendance?.require_location ? ' Location (GPS) must be on.' : ''}
-          {punchBeforeVisit ? ' They must be punched in before they can start a service.' : ''}
-        </li>
-        <li>The geofence only applies to branches that have a location and radius set in Master data → Branches.</li>
-      </ul>
-    </div>
-  );
-}
-
-function MasterData() {
-  const [type, setType] = useState<(typeof MASTER_TYPES)[number]['key']>('bill-heads');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [editing, setEditing] = useState<MasterRow | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<MasterRow | null>(null);
-  const q = useQuery({ queryKey: ['master', type, search, page], queryFn: () => api.get<Paginated<MasterRow>>(`/master/${type}`, { search, page }) });
-  const del = useApiMutation((row: MasterRow) => api.delete(`/master/${type}/${row.id}`), { invalidate: [['master'], ['lookups']], onSuccess: () => setDeleting(null) });
-  const current = MASTER_TYPES.find((t) => t.key === type)!;
-
-  return (
-    <div className="grid gap-6 lg:grid-cols-4">
-      <nav className="flex gap-1 overflow-x-auto lg:flex-col">
-        {MASTER_TYPES.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => {
-              setType(t.key);
-              setPage(1);
-              setSearch('');
-            }}
-            className={`whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm font-medium ${type === t.key ? 'bg-brand-50 text-brand-800' : 'text-slate-600 hover:bg-slate-100'}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
-      <Card className="lg:col-span-3" padded={false} title={current.label} actions={<Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>Add</Button>}>
-        {current.hint && <p className="border-b border-slate-100 px-5 py-2 text-xs text-slate-500">{current.hint}</p>}
-        <FilterBar>
-          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} className="sm:w-64" />
-        </FilterBar>
-        <DataTable
-          rows={q.data?.data}
-          loading={q.isFetching}
-          empty={<EmptyState title="Nothing configured yet" />}
-          columns={[
-            { key: 'name', header: 'Name', render: (r) => <span className="font-medium text-slate-900">{r.model_name ?? r.name}</span> },
-            ...(type === 'products' ? [{ key: 'brand', header: 'Brand / category', render: (r: MasterRow) => [r.brand?.name, r.category?.name].filter(Boolean).join(' · ') || '—' }] : []),
-            ...(type === 'complaint-summaries' ? [{ key: 'ct', header: 'Complaint type', render: (r: MasterRow) => r.complaint_type?.name ?? '—' }] : []),
-            ...(type === 'dealers' ? [{ key: 'c', header: 'Contact', render: (r: MasterRow) => [r.contact, r.phone].filter(Boolean).join(' · ') || '—' }] : []),
-            ...(type === 'branches'
-              ? [
-                  { key: 'city', header: 'City', render: (r: MasterRow) => r.city ?? '—' },
-                  { key: 'fence', header: 'Geofence', render: (r: MasterRow) => (r.lat != null && r.geofence_radius ? <span className="text-sm">{r.geofence_radius} m</span> : <span className="text-xs text-slate-400">Not set</span>) },
-                ]
-              : []),
-            ...(type === 'upi-accounts'
-              ? [
-                  { key: 'vpa', header: 'UPI ID', render: (r: MasterRow) => <span className="font-mono text-sm">{r.vpa}</span> },
-                  { key: 'payee', header: 'Payee / branch', render: (r: MasterRow) => <span className="text-sm">{r.payee_name}{r.branch && <span className="block text-xs text-slate-500">{r.branch.name}</span>}</span> },
-                  { key: 'def', header: '', render: (r: MasterRow) => (r.is_default ? <Badge tone="blue">Default</Badge> : null) },
-                ]
-              : []),
-            ...(type === 'leave-types'
-              ? [
-                  { key: 'quota', header: 'Days / year', render: (r: MasterRow) => (r.annual_quota ? r.annual_quota : '—') },
-                  { key: 'paid', header: 'Pay', render: (r: MasterRow) => <Badge tone={r.is_paid ? 'green' : 'amber'}>{r.is_paid ? 'Paid' : 'Unpaid'}</Badge> },
-                ]
-              : []),
-            ...(type === 'shifts'
-              ? [
-                  { key: 'hours', header: 'Hours', render: (r: MasterRow) => <span className="tabular-nums">{r.start_time}–{r.end_time}</span> },
-                  { key: 'grace', header: 'Grace', render: (r: MasterRow) => `${r.grace_minutes ?? 0} min` },
-                  { key: 'def', header: '', render: (r: MasterRow) => (r.is_default ? <Badge tone="blue">Default</Badge> : null) },
-                ]
-              : []),
-            ...(type === 'bill-heads' ? [{ key: 'amount', header: 'Amount', render: (r: MasterRow) => <span className="tabular-nums">{money(r.amount ?? 0)}</span> }] : []),
-            ...(type === 'holidays' ? [{ key: 'date', header: 'Date', render: (r: MasterRow) => date(r.date) }] : []),
-            ...(type === 'service-locations'
-              ? [
-                  { key: 'city', header: 'City / PIN codes', render: (r: MasterRow) => <span className="text-sm">{r.city ?? '—'}{r.pincodes && <span className="block max-w-xs truncate text-xs text-slate-500">{r.pincodes}</span>}</span> },
-                  {
-                    key: 'techs',
-                    header: 'Technicians',
-                    render: (r: MasterRow) =>
-                      r.technicians?.length ? <span className="text-sm">{r.technicians.map((t) => t.name).join(', ')}</span> : <span className="text-xs text-amber-700">None – jobs here can’t be auto-assigned</span>,
-                  },
-                ]
-              : []),
-            { key: 'active', header: 'Status', render: (r) => <Badge tone={r.is_active ? 'green' : 'slate'}>{r.is_active ? 'Active' : 'Inactive'}</Badge> },
-            {
-              key: 'act',
-              header: '',
-              className: 'text-right',
-              render: (r) => (
-                <div className="flex justify-end gap-1">
-                  <Button size="sm" variant="ghost" aria-label="Edit" onClick={() => setEditing(r)}>
-                    <Pencil className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button size="sm" variant="ghost" aria-label="Delete" className="text-red-600" onClick={() => setDeleting(r)}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              ),
-            },
-          ]}
-        />
-        <Pagination meta={q.data?.meta} onPage={setPage} />
-      </Card>
-      {editing && <MasterDialog type={type} row={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
-      <ConfirmDialog
-        open={!!deleting}
-        onClose={() => setDeleting(null)}
-        title={`Delete “${deleting?.model_name ?? deleting?.name}”?`}
-        message="If it is already used on jobs or stock it will be deactivated instead, so history stays intact."
-        confirmLabel="Delete"
-        loading={del.isPending}
-        onConfirm={() => deleting && del.mutate(deleting)}
-      />
-    </div>
-  );
-}
-
-function MasterDialog({ type, row, onClose }: { type: string; row: MasterRow | null; onClose: () => void }) {
-  const { data: lookups } = useLookups();
-  const [form, setForm] = useState<Record<string, string | boolean>>({
-    name: row?.name ?? '',
-    model_name: row?.model_name ?? '',
-    brand_id: String(row?.brand_id ?? ''),
-    category_id: String(row?.category_id ?? ''),
-    complaint_type_id: String(row?.complaint_type_id ?? ''),
-    contact: row?.contact ?? '',
-    phone: row?.phone ?? '',
-    code: row?.code ?? '',
-    city: row?.city ?? '',
-    address: row?.address ?? '',
-    pincodes: row?.pincodes ?? '',
-    vpa: row?.vpa ?? '',
-    payee_name: row?.payee_name ?? '',
-    branch_id: String(row?.branch_id ?? ''),
-    is_default: row?.is_default ?? false,
-    start_time: row?.start_time ?? '09:00',
-    end_time: row?.end_time ?? '18:00',
-    grace_minutes: String(row?.grace_minutes ?? 10),
-    annual_quota: String(row?.annual_quota ?? ''),
-    is_paid: row?.is_paid ?? true,
-    date: row?.date ?? '',
-    amount: row?.amount != null ? toMajor(row.amount) || '0' : '',
-    lat: row?.lat != null ? String(row.lat) : '',
-    lng: row?.lng != null ? String(row.lng) : '',
-    geofence_radius: row?.geofence_radius ? String(row.geofence_radius) : '',
-    is_active: row?.is_active ?? true,
-  });
-  const [locating, setLocating] = useState(false);
-  const useMyLocation = async () => {
-    setLocating(true);
-    try {
-      const pos = await getPosition(10000);
-      setForm((f) => ({ ...f, lat: String(pos.lat), lng: String(pos.lng), geofence_radius: f.geofence_radius || '200' }));
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setLocating(false);
-    }
-  };
-  const { data: techs } = useStaffOptions('technician');
-  const [techIds, setTechIds] = useState<number[]>(row?.technicians?.map((t) => t.id) ?? []);
-  const body = () => {
-    const base: Record<string, unknown> = { is_active: form.is_active };
-    if (type === 'products') Object.assign(base, { model_name: form.model_name, brand_id: form.brand_id || null, category_id: form.category_id || null });
-    else base.name = form.name;
-    if (type === 'complaint-summaries') base.complaint_type_id = form.complaint_type_id || null;
-    if (type === 'dealers') Object.assign(base, { contact: form.contact || null, phone: form.phone || null });
-    if (type === 'branches')
-      Object.assign(base, {
-        code: form.code || null, city: form.city || null, address: form.address || null, phone: form.phone || null,
-        lat: form.lat === '' ? null : Number(form.lat), lng: form.lng === '' ? null : Number(form.lng),
-        geofence_radius: form.geofence_radius === '' ? null : Number(form.geofence_radius),
-      });
-    if (type === 'upi-accounts') Object.assign(base, { vpa: String(form.vpa).trim(), payee_name: form.payee_name, branch_id: form.branch_id || null, is_default: form.is_default });
-    if (type === 'leave-types') Object.assign(base, { code: form.code || null, annual_quota: form.annual_quota === '' ? 0 : Number(form.annual_quota), is_paid: form.is_paid });
-    if (type === 'holidays') base.date = form.date;
-    if (type === 'bill-heads') base.amount = toMinor(String(form.amount));
-    if (type === 'shifts') Object.assign(base, { start_time: form.start_time, end_time: form.end_time, grace_minutes: form.grace_minutes === '' ? 0 : Number(form.grace_minutes), is_default: form.is_default });
-    if (type === 'service-locations') Object.assign(base, { code: form.code || null, city: form.city || null, pincodes: form.pincodes || null, technician_ids: techIds });
-    return base;
-  };
-  const m = useApiMutation(() => (row ? api.patch(`/master/${type}/${row.id}`, body()) : api.post(`/master/${type}`, body())), { invalidate: [['master'], ['lookups']], toastValidation: false, onSuccess: onClose, success: 'Saved.' });
-  const e = (n: string) => fieldError(m.error, n);
-  const text = (k: string, lbl: string, required = false) => (
-    <Field label={lbl} required={required} error={e(k)}>
-      <Input value={String(form[k] ?? '')} onChange={(ev) => setForm({ ...form, [k]: ev.target.value })} />
-    </Field>
-  );
-  return (
-    <Modal open onClose={onClose} title={row ? 'Edit' : 'Add'} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={() => m.mutate(undefined)}>Save</Button></>}>
-      <div className="space-y-4">
-        {type === 'products' ? (
-          <>
-            {text('model_name', 'Model name', true)}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Brand">
-                <Select value={String(form.brand_id)} onChange={(ev) => setForm({ ...form, brand_id: ev.target.value })}>
-                  <option value="">—</option>
-                  {lookups?.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </Select>
-              </Field>
-              <Field label="Category">
-                <Select value={String(form.category_id)} onChange={(ev) => setForm({ ...form, category_id: ev.target.value })}>
-                  <option value="">—</option>
-                  {lookups?.categories.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </Select>
-              </Field>
-            </div>
-          </>
-        ) : (
-          text('name', 'Name', true)
-        )}
-        {type === 'complaint-summaries' && (
-          <Field label="Complaint type">
-            <Select value={String(form.complaint_type_id)} onChange={(ev) => setForm({ ...form, complaint_type_id: ev.target.value })}>
-              <option value="">Any</option>
-              {lookups?.complaint_types.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </Select>
-          </Field>
-        )}
-        {type === 'dealers' && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {text('contact', 'Contact person')}
-            {text('phone', 'Phone')}
-          </div>
-        )}
-        {type === 'branches' && (
-          <>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {text('code', 'Code')}
-              {text('city', 'City')}
-              {text('phone', 'Phone')}
-              {text('address', 'Address')}
-            </div>
-            <div className="rounded-lg border border-slate-200 p-3">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-sm font-medium text-slate-900">Attendance geofence</p>
-                  <p className="text-xs text-slate-500">Staff of this branch punch in within this distance of the office. Turn it on in Preferences.</p>
-                </div>
-                <Button size="sm" variant="secondary" loading={locating} onClick={useMyLocation}>
-                  Use my location
-                </Button>
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                {text('lat', 'Latitude')}
-                {text('lng', 'Longitude')}
-                {text('geofence_radius', 'Radius (m)')}
-              </div>
-            </div>
-          </>
-        )}
-        {type === 'upi-accounts' && (
-          <>
-            <Field label="UPI ID" required error={e('vpa')} hint="As shown in your bank / UPI app, e.g. servon@okhdfcbank">
-              <Input value={String(form.vpa)} onChange={(ev) => setForm({ ...form, vpa: ev.target.value })} placeholder="name@bank" />
-            </Field>
-            <Field label="Payee name" required error={e('payee_name')} hint="The account holder name customers see when they scan.">
-              <Input value={String(form.payee_name)} onChange={(ev) => setForm({ ...form, payee_name: ev.target.value })} />
-            </Field>
-            {(lookups?.branches.length ?? 0) > 1 && (
-              <Field label="Branch" hint="Optional: use this UPI ID for one branch’s invoices.">
-                <Select value={String(form.branch_id)} onChange={(ev) => setForm({ ...form, branch_id: ev.target.value })}>
-                  <option value="">All branches</option>
-                  {lookups?.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </Select>
-              </Field>
-            )}
-            <Checkbox label="Default UPI account" checked={Boolean(form.is_default)} onChange={(v) => setForm({ ...form, is_default: v })} />
-            {form.vpa && form.payee_name && (
-              <div className="flex items-center gap-3 rounded-lg bg-slate-50 p-3">
-                <UpiQr link={upiLink({ vpa: String(form.vpa), payee_name: String(form.payee_name) }, 100, 'Test')} size={96} />
-                <p className="text-xs text-slate-600">Scan this test QR (₹1) with your phone to check the UPI ID before saving.</p>
-              </div>
-            )}
-          </>
-        )}
-        {type === 'leave-types' && (
-          <div className="grid grid-cols-2 gap-4">
-            {text('code', 'Short code')}
-            <Field label="Days per year" error={e('annual_quota')} hint="0 = not limited">
-              <Input inputMode="decimal" value={String(form.annual_quota)} onChange={(ev) => setForm({ ...form, annual_quota: ev.target.value.replace(/[^\d.]/g, '') })} />
-            </Field>
-            <div className="col-span-2">
-              <Checkbox label="Paid leave" description="Unpaid leave is deducted from salary as loss of pay." checked={Boolean(form.is_paid)} onChange={(v) => setForm({ ...form, is_paid: v })} />
-            </div>
-          </div>
-        )}
-        {type === 'shifts' && (
-          <>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Field label="Starts" required error={e('start_time')}>
-                <Input type="time" value={String(form.start_time)} onChange={(ev) => setForm({ ...form, start_time: ev.target.value })} />
-              </Field>
-              <Field label="Ends" required error={e('end_time')} hint="Same day. Overnight shifts aren't supported yet.">
-                <Input type="time" value={String(form.end_time)} onChange={(ev) => setForm({ ...form, end_time: ev.target.value })} />
-              </Field>
-              <Field label="Grace (minutes)" error={e('grace_minutes')} hint="Arriving within this isn't late.">
-                <Input inputMode="numeric" value={String(form.grace_minutes)} onChange={(ev) => setForm({ ...form, grace_minutes: ev.target.value.replace(/\D/g, '') })} />
-              </Field>
-            </div>
-            <Checkbox label="Company default" description="Applies to everyone without their own shift." checked={Boolean(form.is_default)} onChange={(v) => setForm({ ...form, is_default: v })} />
-          </>
-        )}
-        {type === 'bill-heads' && (
-          <Field label="Usual amount (₹)" required error={e('amount')} hint="Filled in on the bill; the technician can change it there. 0 if it differs every time.">
-            <Input inputMode="decimal" value={String(form.amount)} onChange={(ev) => setForm({ ...form, amount: ev.target.value.replace(/[^\d.]/g, '') })} placeholder="800" />
-          </Field>
-        )}
-        {type === 'holidays' && (
-          <Field label="Date" required error={e('date')}>
-            <Input type="date" value={String(form.date)} onChange={(ev) => setForm({ ...form, date: ev.target.value })} />
-          </Field>
-        )}
-        {type === 'service-locations' && (
-          <>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {text('code', 'Code')}
-              {text('city', 'City')}
-            </div>
-            <Field label="PIN codes covered" error={e('pincodes')} hint="Separate with commas or spaces. Used to suggest this location for a customer.">
-              <Textarea rows={2} value={String(form.pincodes)} onChange={(ev) => setForm({ ...form, pincodes: ev.target.value })} />
-            </Field>
-            <Field label="Technicians who cover this location" error={e('technician_ids')}>
-              <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
-                {!techs?.length && <p className="px-1 py-2 text-sm text-slate-500">No technicians yet.</p>}
-                {techs?.map((t) => (
-                  <Checkbox
-                    key={t.id}
-                    label={t.name}
-                    checked={techIds.includes(t.id)}
-                    onChange={(v) => setTechIds((ids) => (v ? [...ids, t.id] : ids.filter((i) => i !== t.id)))}
-                  />
-                ))}
-              </div>
-            </Field>
-          </>
-        )}
-        <Checkbox label="Active" checked={Boolean(form.is_active)} onChange={(v) => setForm({ ...form, is_active: v })} />
-      </div>
-    </Modal>
   );
 }
 
