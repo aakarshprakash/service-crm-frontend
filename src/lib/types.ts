@@ -32,6 +32,7 @@ export interface TenantInfo {
   online_payments: boolean;
   portal_enabled: boolean;
   tutorial_mode: boolean;
+  idle_timeout_minutes?: number;
   require_signature?: boolean;
 }
 
@@ -643,7 +644,13 @@ export interface AttendanceDay {
   extra_minutes?: number;
   shift?: { name: string; start: string; end: string } | null;
   /** The company's short-day rule turned this day into a half day or absent. */
-  short_day?: boolean;
+  short_day?: boolean;
+  /** A weekly off or holiday. */
+  off_day?: boolean;
+  /** The day uses times from an approved punch correction. */
+  corrected?: boolean;
+  /** Closed by the automatic punch out: counted to shift end only, until corrected. */
+  auto_out?: boolean;
 }
 
 export interface AttendanceSummary {
@@ -699,6 +706,8 @@ export interface EmployeeProfile {
   /** This person's own days off; null = the same as their shift. */
   weekly_offs: number[] | null;
   shift_id?: number | null;
+  /** False: paid unless on leave, without punching. */
+  track_attendance?: boolean;
   bank_name: string | null;
   bank_account: string | null;
   ifsc: string | null;
@@ -1099,4 +1108,19 @@ export interface ReportData {
   rows: Record<string, unknown>[];
   summary: Record<string, string | number>;
   truncated: boolean;
+}
+
+/** A punch correction a staff member asked for. */
+export interface PunchCorrection {
+  id: number;
+  user_id: number;
+  date: string;
+  in_time: string;
+  out_time: string;
+  reason: string | null;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  decision_note: string | null;
+  created_at: string;
+  user?: { id: number; name: string; role: string };
+  decider?: { id: number; name: string } | null;
 }

@@ -135,6 +135,7 @@ export default function EmployeeDetail() {
                       ['Joined', p.date_of_joining && date(p.date_of_joining)],
                       ['Probation ends', p.probation_ends_on && date(p.probation_ends_on)],
                       ['Shift', p.shift?.name ?? 'Company default'],
+                      ['Attendance', p.track_attendance === false ? 'Not tracked (paid unless on leave)' : 'From punches'],
                       ['Working days', p.weekly_offs ? `${workingDaysLabel(p.weekly_offs)} (own days)` : `${workingDaysLabel(shiftOf(lookups?.shifts, p.shift?.id)?.weekly_offs)} (from shift)`],
                     ]}
                   />
@@ -306,8 +307,9 @@ function DetailsDialog({ part, userId, profile: p, onClose }: { part: 'personal'
   const [form, setForm] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((k) => [k, String(p[k] ?? '')])));
   // Working days come from the shift unless this person has days of their own.
   const [own, setOwn] = useState(p.weekly_offs != null);
+  const [tracked, setTracked] = useState(p.track_attendance ?? true);
   const [offs, setOffs] = useState<number[]>(p.weekly_offs ?? shiftOf(lookups?.shifts, p.shift?.id)?.weekly_offs ?? [7]);
-  const m = useApiMutation(() => api.put(`/hr/employees/${userId}`, { ...Object.fromEntries(fields.map((k) => [k, form[k]?.trim() || null])), ...(part === 'job' ? { weekly_offs: own ? offs : null } : {}) }), {
+  const m = useApiMutation(() => api.put(`/hr/employees/${userId}`, { ...Object.fromEntries(fields.map((k) => [k, form[k]?.trim() || null])), ...(part === 'job' ? { weekly_offs: own ? offs : null, track_attendance: tracked } : {}) }), {
     invalidate: [['hr', 'employee', userId], ['hr-employees']],
     toastValidation: false,
     onSuccess: onClose,
@@ -411,6 +413,14 @@ function DetailsDialog({ part, userId, profile: p, onClose }: { part: 'personal'
                 );
               })()}
             </Field>
+            <div className="sm:col-span-2">
+              <Checkbox
+                checked={!tracked}
+                onChange={(v) => setTracked(!v)}
+                label="Doesn’t punch in (attendance not tracked)"
+                description="For owners or managers who don’t punch. Payroll pays them for every working day unless they are on leave."
+              />
+            </div>
           </>
         )}
         {part === 'bank' && (

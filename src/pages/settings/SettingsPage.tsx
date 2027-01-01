@@ -54,6 +54,7 @@ interface SettingsData {
     strict_cash_close: boolean;
     customer_portal: boolean;
     tutorial_mode: boolean;
+    idle_timeout_minutes?: number;
     auto_assign_max_jobs: number;
     auto_assign_on_duty_only: boolean;
     attendance: AttendanceSettings;
@@ -1033,6 +1034,18 @@ function Preferences({ data }: { data: SettingsData }) {
         />
       </SettingGroup>
 
+      <SettingGroup icon={<ShieldCheck className="h-4 w-4" />} title="Sign-in safety" desc="Protects the app on shared or unattended office computers.">
+        <div className="flex items-start justify-between gap-6">
+          <div>
+            <p className="text-sm font-medium text-slate-900">Sign out after no activity</p>
+            <p className="mt-0.5 text-sm text-slate-500">If nobody uses the mouse or keyboard for this long, the web app signs the person out. Work in any open tab counts as activity. The mobile apps are not affected.</p>
+          </div>
+          <Select className="w-40 shrink-0" aria-label="Sign out after no activity" value={String(s.idle_timeout_minutes ?? 15)} onChange={(ev) => setS({ ...s, idle_timeout_minutes: Number(ev.target.value) })}>
+            {IDLE_CHOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </Select>
+        </div>
+      </SettingGroup>
+
       <InvoiceEditSetting />
       <HardDeleteSetting />
 
@@ -1040,6 +1053,8 @@ function Preferences({ data }: { data: SettingsData }) {
     </div>
   );
 }
+
+const IDLE_CHOICES: [number, string][] = [[5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [0, 'Never']];
 
 interface InvoiceEditStatus { enabled: boolean; changed_at: string | null; changed_by: string | null }
 

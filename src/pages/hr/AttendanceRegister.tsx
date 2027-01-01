@@ -10,7 +10,7 @@ import { STAFF_ROLES, type AttendanceSummary, type DayStatus } from '@/lib/types
 import { Button, Card, EmptyState, FilterBar, PageHeader, QueryState, Select } from '@/components/ui';
 import { AdjustDialog, STATUS_STYLE, hours, monthName, num, thisMonth } from './hrParts';
 
-interface Cell { code: string; status: DayStatus; in: string | null; out: string | null; minutes: number; outside: boolean; adjusted: boolean; note: string | null; late_minutes?: number; early_minutes?: number; extra_minutes?: number; short_day?: boolean }
+interface Cell { code: string; status: DayStatus; in: string | null; out: string | null; minutes: number; outside: boolean; adjusted: boolean; note: string | null; late_minutes?: number; early_minutes?: number; extra_minutes?: number; short_day?: boolean; corrected?: boolean; auto_out?: boolean }
 interface Register { month: string; dates: string[]; rows: { user: { id: number; name: string; role: string; branch: string | null }; days: Record<string, Cell>; summary: AttendanceSummary }[] }
 
 /** Monthly attendance register: one row per staff member, one column per day. */
@@ -118,7 +118,7 @@ export default function AttendanceRegister() {
                       {r.dates.map((d) => {
                         const c = row.days[d]!;
                         const style = STATUS_STYLE[c.status];
-                        const tip = [style.label, c.in && `In ${c.in}`, c.out && `Out ${c.out}`, c.minutes ? hours(c.minutes) : null, c.late_minutes ? `${hours(c.late_minutes)} late` : null, c.early_minutes ? `Left ${hours(c.early_minutes)} early` : null, c.extra_minutes ? `${hours(c.extra_minutes)} extra` : null, c.short_day && 'Short day: counted by your attendance rules', c.outside && 'Punched outside geofence', c.note, c.adjusted && '(manual)'].filter(Boolean).join(' · ');
+                        const tip = [style.label, c.in && `In ${c.in}`, c.out && `Out ${c.out}`, c.minutes ? hours(c.minutes) : null, c.late_minutes ? `${hours(c.late_minutes)} late` : null, c.early_minutes ? `Left ${hours(c.early_minutes)} early` : null, c.extra_minutes ? `${hours(c.extra_minutes)} extra` : null, c.short_day && 'Short day: counted by your attendance rules', c.auto_out && 'Forgot to punch out: counted to shift end until corrected', c.corrected && 'Times from an approved punch correction', c.outside && 'Punched outside geofence', c.note, c.adjusted && '(manual)'].filter(Boolean).join(' · ');
                         const editable = can('hr.manage') && c.status !== 'future' && c.status !== 'not_joined';
                         return (
                           <td key={d} className="border-b border-slate-100 p-0.5 text-center">
@@ -139,6 +139,8 @@ export default function AttendanceRegister() {
                               )}
                               {c.outside && <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-amber-500" />}
                               {(!!c.late_minutes || !!c.early_minutes) && <span className="absolute left-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-red-500" />}
+                              {c.auto_out && <span className="absolute bottom-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-violet-500" />}
+                              {c.corrected && <span className="absolute bottom-0.5 left-0.5 h-1.5 w-1.5 rounded-full bg-sky-500" />}
                             </button>
                           </td>
                         );
@@ -178,6 +180,8 @@ function Legend() {
       ))}
       <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-red-500" /> Late or left early</span>
       <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> Punched outside geofence</span>
+      <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-violet-500" /> Forgot to punch out (needs a correction)</span>
+      <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-sky-500" /> Punch correction approved</span>
       <span className="flex items-center gap-1.5"><span className="underline decoration-dotted">P</span> Corrected by hand</span>
     </div>
   );

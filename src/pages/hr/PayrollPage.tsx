@@ -8,6 +8,7 @@ import type { PayrollRun } from '@/lib/types';
 import { Badge, Button, Card, DataTable, EmptyState, Field, Input, Modal, PageHeader, Pagination } from '@/components/ui';
 import { Hint } from '@/components/tutorial';
 import { monthName, thisMonth } from './hrParts';
+import { AttendanceWaiting } from './OvertimePage';
 
 export const RUN_TONE: Record<PayrollRun['status'], 'amber' | 'blue' | 'green'> = { draft: 'amber', finalized: 'blue', paid: 'green' };
 
@@ -35,7 +36,7 @@ export default function PayrollPage() {
           rows={list.data?.data}
           loading={list.isFetching}
           onRowClick={(r) => navigate(`/hr/payroll/${r.id}`)}
-          empty={<EmptyState title="No payroll yet" message="Set salaries under Employees & salary, then run payroll once a month is over." />}
+          empty={<EmptyState title="No payroll yet" message="Set salaries under Employees, then run payroll once a month is over." />}
           columns={[
             {
               key: 'm',
@@ -76,7 +77,7 @@ function RunDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: numb
       onClose={onClose}
       size="sm"
       title="Run payroll"
-      description="Correct the attendance register and approve pending leave for the month first."
+      description="Approve punch corrections, overtime and leave for the month first."
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -88,6 +89,7 @@ function RunDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: numb
         </>
       }
     >
+      <AttendanceWaiting month={month} after="You can create the draft now and press Recalculate after deciding them." />
       <Field label="Month" error={fieldError(m.error, 'month')}>
         <Input type="month" value={month} max={thisMonth(-1)} onChange={(e) => setMonth(e.target.value)} />
       </Field>

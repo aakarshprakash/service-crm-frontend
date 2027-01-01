@@ -59,6 +59,9 @@ const SalaryAdvancesPage = lazy(() => import('@/pages/hr/SalaryAdvancesPage'));
 const SalaryComponentsPage = lazy(() => import('@/pages/hr/SalaryComponentsPage'));
 const MyHr = lazy(() => import('@/pages/hr/MyHr'));
 const HrRulesPage = lazy(() => import('@/pages/hr/RulesPage'));
+const PunchCorrectionsPage = lazy(() => import('@/pages/hr/punchCorrections'));
+const OvertimePage = lazy(() => import('@/pages/hr/OvertimePage'));
+const HelpPage = lazy(() => import('@/pages/help/HelpPage'));
 const InventoryPage = lazy(() => import('@/pages/inventory/InventoryPage'));
 const InventoryItemPage = lazy(() => import('@/pages/inventory/ItemDetailPage'));
 const InventoryItemForm = lazy(() => import('@/pages/inventory/ItemFormPage'));
@@ -221,6 +224,10 @@ export default function App() {
               <Route path="/hr" element={<Office ability="hr.view"><HrToday /></Office>} />
               <Route path="/hr/attendance" element={<Office ability="hr.view"><AttendanceRegister /></Office>} />
               <Route path="/hr/leave" element={<Office ability="leave.approve"><LeaveRequests /></Office>} />
+              <Route path="/hr/corrections" element={<Office ability="hr.manage"><PunchCorrectionsPage /></Office>} />
+              <Route path="/hr/overtime" element={<Office ability="payroll.manage"><OvertimePage /></Office>} />
+              <Route path="/help" element={<RequireAuth office><HelpPage /></RequireAuth>} />
+              <Route path="/hr/help" element={<Navigate to="/help?topic=workforce" replace />} />
               <Route path="/hr/employees" element={<Office ability="payroll.manage"><EmployeesPage /></Office>} />
               <Route path="/hr/payroll" element={<Office ability="payroll.manage"><PayrollPage /></Office>} />
               <Route path="/hr/payroll/:id" element={<Office ability="payroll.manage"><PayrollRunDetail /></Office>} />

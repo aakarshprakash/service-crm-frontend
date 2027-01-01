@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, Clock, Hourglass, MapPin, TrendingUp } from 'lucide-react';
+import { CalendarClock, CalendarOff, Clock, Hourglass, MapPin, TrendingUp } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { fieldError, useApiMutation } from '@/lib/hooks';
 import { Card, Input, QueryState, Select, Toggle } from '@/components/ui';
@@ -23,6 +23,12 @@ export interface AttendanceSettings {
   overtime_rate?: number;
   /** Extra minutes a day needs before it counts as overtime. */
   overtime_after?: number;
+  /** Overtime (and work on a day off) is paid only for days approved in Overtime approval. */
+  overtime_approval?: boolean;
+  /** allow | block punching in on weekly offs and holidays. */
+  off_day_punch?: 'allow' | 'block';
+  /** Technicians may punch in on days off even when it is blocked. */
+  off_day_technicians?: boolean;
 }
 
 interface Data { settings: { attendance: AttendanceSettings; jobs?: { require_punch_in?: boolean } } }
@@ -106,7 +112,7 @@ function RulesForm({ saved, punchBeforeVisit }: { saved: AttendanceSettings; pun
           error={e('absent_below')}
           onChange={(v) => set({ absent_below: v })}
         />
-        <p className="py-3 text-xs text-slate-500">Someone who forgot to punch out is not judged. Use “Punch out anyone who forgot” below, or correct the day in the register.</p>
+        <p className="py-3 text-xs text-slate-500">A day closed by the automatic punch out counts only up to the shift’s end and is never judged as short. Staff fix it with “Fix a punch” in My attendance &amp; pay.</p>
       </SettingGroup>
 
       <SettingGroup icon={<TrendingUp className="h-4 w-4" />} title="Overtime" desc="Time worked after the shift’s hours, and any time worked on a weekly off or holiday.">
@@ -127,10 +133,38 @@ function RulesForm({ saved, punchBeforeVisit }: { saved: AttendanceSettings; pun
               extra minutes.
             </div>
             {e('overtime_after') && <p className="text-xs text-red-600">{e('overtime_after')}</p>}
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600" checked={a.overtime_approval ?? true} onChange={(ev) => set({ overtime_approval: ev.target.checked })} />
+              <span>
+                <span className="font-medium text-slate-900">Pay only approved overtime</span>
+                <span className="block text-xs text-slate-500">Each day’s overtime waits in Workforce → Overtime approval. Recommended: a forgotten punch out or a long day by mistake isn’t paid by itself.</span>
+              </span>
+            </label>
             <p className="text-xs text-slate-500">
               The normal hourly rate is a day’s pay divided by the shift’s hours. Example: ₹18,000 a month (30 days) and a 9-hour shift → ₹{Math.round((18000 / 30 / 9) * rate)} for each extra hour.
             </p>
           </div>
+        )}
+      </SettingGroup>
+
+      <SettingGroup icon={<CalendarOff className="h-4 w-4" />} title="Days off" desc="Weekly offs come from each shift (or the person’s own days); holidays from the holiday list above.">
+        <div className="flex items-start justify-between gap-6 py-4 first:pt-0">
+          <div>
+            <p className="text-sm font-medium text-slate-900">Punching in on a weekly off or holiday</p>
+            <p className="mt-0.5 text-sm text-slate-500">When allowed, the hours worked wait for approval as overtime (if overtime is paid).</p>
+          </div>
+          <Select className="w-48 shrink-0" aria-label="Punching in on a day off" value={a.off_day_punch ?? 'allow'} onChange={(ev) => set({ off_day_punch: ev.target.value as 'allow' | 'block' })}>
+            <option value="allow">Allow</option>
+            <option value="block">Don’t allow</option>
+          </Select>
+        </div>
+        {a.off_day_punch === 'block' && (
+          <SettingRow
+            title="Let technicians punch in anyway"
+            desc="For emergency jobs on a Sunday or holiday: a technician must be punched in to start a job. Their hours still wait for your approval."
+            checked={a.off_day_technicians ?? true}
+            onChange={(v) => set({ off_day_technicians: v })}
+          />
         )}
       </SettingGroup>
 

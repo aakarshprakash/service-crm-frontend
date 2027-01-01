@@ -13,6 +13,7 @@ import { LEAVE_TONE } from './LeaveRequests';
 import { decimal } from './employeeParts';
 import { ADVANCE_TONE } from './SalaryAdvancesPage';
 import { STATUS_STYLE, hours, monthName, num, thisMonth } from './hrParts';
+import { MyCorrections } from './punchCorrections';
 
 /** Self service for every staff member: punch, my attendance, leave and payslips. */
 export default function MyHr() {
@@ -27,6 +28,7 @@ export default function MyHr() {
           <MyPayslips />
         </div>
         <div className="space-y-6 lg:col-span-2">
+          <MyCorrections />
           <MyAdvances />
           <MyLeave />
         </div>

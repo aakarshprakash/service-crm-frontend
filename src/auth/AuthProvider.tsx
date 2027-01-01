@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, getToken, setToken, setUnauthenticatedHandler, type Envelope } from '@/lib/api';
 import { configureFormatting } from '@/lib/format';
 import type { AuthUser, Role } from '@/lib/types';
+import { useIdleSignOut } from './useIdleSignOut';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -81,6 +82,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.location.assign(slug ? `/portal/${slug}/login` : '/login');
     }
   }, [queryClient, setUser, user]);
+
+  useIdleSignOut(user?.tenant?.idle_timeout_minutes ?? 0, logout);
 
   const value = useMemo<AuthContextValue>(
     () => ({
