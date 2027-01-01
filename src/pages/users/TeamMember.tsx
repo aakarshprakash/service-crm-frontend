@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Building2, LogOut, Mail, MessageCircle, Monitor, Pencil, Phone, Smartphone, Tablet } from 'lucide-react';
+import { ArrowLeft, Building2, LogOut, Monitor, Pencil, Smartphone, Tablet } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { useApiMutation } from '@/lib/hooks';
@@ -15,6 +15,7 @@ import { Hint } from '@/components/tutorial';
 import { hours, monthName, num, STATUS_STYLE, thisMonth } from '@/pages/hr/hrParts';
 import { UserDialog } from './TeamPage';
 import { PasswordActions } from './PasswordActions';
+import { ContactLinks, DutyBadge, LoginActions, RoleBadges } from './userParts';
 
 type Tab = 'overview' | 'access' | 'attendance' | 'leave' | 'pay';
 
@@ -43,7 +44,6 @@ const APP_LABEL: Record<Session['app'], string> = { web: 'Web app', technician: 
 /** One person: profile, sign-in access, attendance, leave and pay, in one place. */
 export default function TeamMember() {
   const { id } = useParams();
-  const { t } = useTranslation();
   const { can, user: me } = useAuth();
   const [tab, setTab] = useState<Tab>('overview');
   const [editing, setEditing] = useState(false);
@@ -75,33 +75,16 @@ export default function TeamMember() {
                     {u.name} {u.id === me?.id && <Badge tone="violet">You</Badge>}
                   </h1>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-500">
-                    <Badge tone={u.role === 'admin' ? 'violet' : u.role === 'technician' ? 'blue' : 'sky'}>{t(`role.${u.role}`)}</Badge>
+                    <RoleBadges role={u.role} extra={u.extra_roles} />
                     <StatusBadge status={u.status} />
-                    {u.role === 'technician' && (
-                      <Badge tone={u.punch_status === 'in' ? 'green' : 'slate'} dot>
-                        {u.punch_status === 'in' ? 'On duty' : 'Off duty'}
-                      </Badge>
-                    )}
+                    {u.role === 'technician' && <DutyBadge status={u.punch_status} />}
                     {u.branch && <span className="flex items-center gap-1"><Building2 className="h-3.5 w-3.5" /> {u.branch.name}</span>}
                   </div>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 lg:pt-3">
-                {u.phone && (
-                  <a href={`tel:${u.phone}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50">
-                    <Phone className="h-4 w-4" /> Call
-                  </a>
-                )}
-                {u.phone && (
-                  <a href={`https://wa.me/${u.phone.replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}`} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50">
-                    <MessageCircle className="h-4 w-4" /> WhatsApp
-                  </a>
-                )}
-                {u.email && !u.email.endsWith('.local') && (
-                  <a href={`mailto:${u.email}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50">
-                    <Mail className="h-4 w-4" /> Email
-                  </a>
-                )}
+                <ContactLinks phone={u.phone} email={u.email} />
+                <LoginActions user={u} />
                 {can('users.manage') && (
                   <Button size="sm" className="h-9" icon={<Pencil className="h-4 w-4" />} onClick={() => setEditing(true)}>
                     Edit
@@ -123,7 +106,7 @@ export default function TeamMember() {
   );
 }
 
-interface MemberStats {
+export interface MemberStats {
   open_jobs: number;
   completed_this_month: number;
   completed_total: number;
@@ -132,18 +115,44 @@ interface MemberStats {
   recent_jobs: { id: number; crm_call_id: string; status: string; scheduled_at: string | null; created_at: string; customer?: { name: string } | null; complaint_type?: { name: string } | null }[];
 }
 
+/** A technician's numbers: open and completed jobs, and what customers say. */
+export function JobStats({ stats }: { stats: MemberStats }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <StatCard label="Open jobs" value={num(stats.open_jobs)} tone="blue" />
+      <StatCard label="Completed this month" value={num(stats.completed_this_month)} tone="green" />
+      <StatCard label="Completed in total" value={num(stats.completed_total)} tone="slate" />
+      <StatCard label="Customer rating" value={stats.rating != null ? `${stats.rating} ★` : '—'} hint={stats.reviews ? `${stats.reviews} review${stats.reviews === 1 ? '' : 's'}` : 'No reviews yet'} tone="amber" />
+    </div>
+  );
+}
+
+export function RecentJobs({ userId, stats }: { userId: number; stats: MemberStats }) {
+  if (!stats.recent_jobs.length) return null;
+  return (
+    <Card title="Recent jobs" padded={false} actions={<Link to={`/jobs?technician_id=${userId}`} className="text-sm text-brand-700 hover:underline">All jobs</Link>}>
+      <ul className="divide-y divide-slate-100">
+        {stats.recent_jobs.map((j) => (
+          <li key={j.id}>
+            <Link to={`/jobs/${j.id}`} className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-50">
+              <div className="min-w-0 text-sm">
+                <p className="font-medium text-slate-900">{j.crm_call_id} <span className="font-normal text-slate-500">· {j.customer?.name ?? '—'}</span></p>
+                <p className="truncate text-xs text-slate-500">{j.complaint_type?.name ?? 'No service type'} · {j.scheduled_at ? dateTime(j.scheduled_at) : `logged ${date(j.created_at)}`}</p>
+              </div>
+              <StatusBadge status={j.status} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 function Overview({ u, stats }: { u: StaffUser; stats: MemberStats | null }) {
   const { t } = useTranslation();
   return (
     <div className="space-y-6">
-      {stats && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="Open jobs" value={num(stats.open_jobs)} tone="blue" />
-          <StatCard label="Completed this month" value={num(stats.completed_this_month)} tone="green" />
-          <StatCard label="Completed in total" value={num(stats.completed_total)} tone="slate" />
-          <StatCard label="Customer rating" value={stats.rating != null ? `${stats.rating} ★` : '—'} hint={stats.reviews ? `${stats.reviews} review${stats.reviews === 1 ? '' : 's'}` : 'No reviews yet'} tone="amber" />
-        </div>
-      )}
+      {stats && <JobStats stats={stats} />}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card title="Details">
@@ -158,23 +167,7 @@ function Overview({ u, stats }: { u: StaffUser; stats: MemberStats | null }) {
               ]}
             />
           </Card>
-          {!!stats?.recent_jobs.length && (
-            <Card title="Recent jobs" padded={false} actions={<Link to={`/jobs?technician_id=${u.id}`} className="text-sm text-brand-700 hover:underline">All jobs</Link>}>
-              <ul className="divide-y divide-slate-100">
-                {stats.recent_jobs.map((j) => (
-                  <li key={j.id}>
-                    <Link to={`/jobs/${j.id}`} className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-50">
-                      <div className="min-w-0 text-sm">
-                        <p className="font-medium text-slate-900">{j.crm_call_id} <span className="font-normal text-slate-500">· {j.customer?.name ?? '—'}</span></p>
-                        <p className="truncate text-xs text-slate-500">{j.complaint_type?.name ?? 'No service type'} · {j.scheduled_at ? dateTime(j.scheduled_at) : `logged ${date(j.created_at)}`}</p>
-                      </div>
-                      <StatusBadge status={j.status} />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
+          {stats && <RecentJobs userId={u.id} stats={stats} />}
         </div>
         <div className="space-y-6">
           <Card title="Role & access">
@@ -203,7 +196,7 @@ function Overview({ u, stats }: { u: StaffUser; stats: MemberStats | null }) {
   );
 }
 
-function AccessTab({ u, self }: { u: StaffUser; self: boolean }) {
+export function AccessTab({ u, self }: { u: StaffUser; self: boolean }) {
   const q = useQuery({ queryKey: ['user-access', u.id], queryFn: () => api.get<Envelope<Access>>(`/users/${u.id}/sessions`).then((r) => r.data) });
   const [confirm, setConfirm] = useState<'signout' | 'twofactor' | null>(null);
   const [revoking, setRevoking] = useState<Session | null>(null);
@@ -223,7 +216,7 @@ function AccessTab({ u, self }: { u: StaffUser; self: boolean }) {
               padded={false}
               actions={
                 !self && (
-                  <Hint text="Ends every session on every browser and phone. They can sign in again with their password. Use Deactivate on the Team list to stop them signing in at all.">
+                  <Hint text="Ends every session on every browser and phone. They can sign in again with their password. Use Deactivate to stop them signing in at all.">
                     <Button size="sm" variant="secondary" icon={<LogOut className="h-4 w-4" />} disabled={!a.sessions.length} onClick={() => setConfirm('signout')}>
                       Sign out everywhere
                     </Button>
@@ -333,7 +326,7 @@ function AccessTab({ u, self }: { u: StaffUser; self: boolean }) {
   );
 }
 
-function AttendanceTab({ u }: { u: StaffUser }) {
+export function AttendanceTab({ u }: { u: StaffUser }) {
   const [offset, setOffset] = useState(0);
   const month = thisMonth(offset);
   const q = useQuery({
@@ -385,7 +378,7 @@ function AttendanceTab({ u }: { u: StaffUser }) {
   );
 }
 
-function LeaveTab({ u }: { u: StaffUser }) {
+export function LeaveTab({ u }: { u: StaffUser }) {
   const balances = useQuery({
     queryKey: ['hr-balances', u.id],
     queryFn: () => api.get<Envelope<{ rows: { balances: LeaveBalance[] }[] }>>('/hr/leave-balances', { user_id: String(u.id) }).then((r) => r.data.rows[0]?.balances ?? []),

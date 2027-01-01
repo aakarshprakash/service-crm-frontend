@@ -8,8 +8,10 @@ const SETUP: HelpStep[] = [
     who: 'Admin',
     points: [
       'Press Add employee. Enter the name, phone number and role (technician, coordinator, accountant…).',
-      'They get a login straight away: technicians use the phone app, office staff the website.',
+      'Someone who does two office jobs? Pick extra roles too. For a technician, pick the areas they cover.',
+      'They get an invitation by email to set their password: technicians use the phone app, office staff the website.',
       'Their page opens next, ready for the details below.',
+      'Later, open the person to change their role or mobile (Edit login & roles), reset a password, sign out a lost phone (Access & security), or stop them signing in (Deactivate).',
     ],
     links: [{ to: '/hr/employees', label: 'Employees', ability: 'payroll.manage' }],
   },
