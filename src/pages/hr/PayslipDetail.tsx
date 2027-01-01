@@ -168,7 +168,7 @@ function Adjust({ runId, slip }: { runId: number; slip: Payslip }) {
   const e = (n: string) => fieldError(m.error, n);
   const save = () =>
     m.mutate({
-      adjustments: lines.map((l) => ({ name: l.name.trim(), type: l.type, amount: toMinor(l.amount) })),
+      adjustments: lines.map((l) => ({ name: l.name.trim(), type: l.type, amount: toMinor(l.amount), ...(l.rule ? { rule: l.rule } : {}) })),
       note: note || null,
       ...(lop !== num(slip.lop_days) ? { lop_days: Number(lop || 0) } : {}),
       ...(owes && toMinor(advance) !== slip.advance_recovery ? { advance_recovery: toMinor(advance) } : {}),
@@ -209,6 +209,7 @@ function Adjust({ runId, slip }: { runId: number; slip: Payslip }) {
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
+                {l.rule && <p className="mt-1 text-xs text-sky-700">Automatic, from your attendance rules. Recalculate works it out again.</p>}
                 {(e(`adjustments.${i}.name`) ?? e(`adjustments.${i}.amount`)) && <p className="mt-1 text-xs text-red-600">{e(`adjustments.${i}.name`) ?? e(`adjustments.${i}.amount`)}</p>}
               </div>
             );

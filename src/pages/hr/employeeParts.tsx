@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui';
+import { cn } from '@/lib/utils';
 import type { EmployeeStage } from '@/lib/types';
 
 export const WEEKDAYS = [
@@ -10,6 +11,37 @@ export const WEEKDAYS = [
   [6, 'Sat'],
   [7, 'Sun'],
 ] as const;
+
+/** Working days in a few words, from the days off: [7] → "Mon–Sat", [6, 7] → "Mon–Fri", [3, 7] → "Mon, Tue, Thu, Fri, Sat". */
+export function workingDaysLabel(offs: readonly number[] | null | undefined): string {
+  const working = WEEKDAYS.filter(([w]) => !(offs ?? [7]).includes(w));
+  if (working.length === 7) return 'Every day';
+  if (!working.length) return 'No working days';
+  const unbroken = working.every(([w], i) => i === 0 || w === working[i - 1]![0] + 1);
+  return unbroken && working.length > 2 ? `${working[0]![1]}–${working[working.length - 1]![1]}` : working.map(([, l]) => l).join(', ');
+}
+
+/** Tap the days people work; the others are their weekly off. Gives back the days off. */
+export function WorkingDaysPicker({ offs, onChange }: { offs: readonly number[]; onChange: (offs: number[]) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1" role="group" aria-label="Working days">
+      {WEEKDAYS.map(([w, l]) => {
+        const works = !offs.includes(w);
+        return (
+          <button
+            key={w}
+            type="button"
+            aria-pressed={works}
+            onClick={() => onChange(works ? [...offs, w].sort((a, b) => a - b) : offs.filter((x) => x !== w))}
+            className={cn('w-12 rounded-md border py-1.5 text-xs', works ? 'border-brand-600 bg-brand-600 font-medium text-white' : 'border-slate-300 bg-white text-slate-500 line-through')}
+          >
+            {l}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export const STAGE: Record<EmployeeStage, { label: string; tone: 'blue' | 'green' | 'amber' | 'slate' }> = {
   onboarding: { label: 'Onboarding', tone: 'blue' },

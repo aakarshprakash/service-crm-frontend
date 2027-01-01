@@ -29,7 +29,7 @@ export default function TeamPage() {
   return (
     <>
       <PageHeader
-        title="Team"
+        title="Employees"
         description="Office staff and field technicians. Access is controlled by role."
         actions={
           manage && (

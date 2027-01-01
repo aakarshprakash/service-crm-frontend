@@ -265,7 +265,7 @@ const guides: (Guide & { pattern: string; roles?: Role[] })[] = [
   {
     id: 'hr-employees',
     pattern: '/hr/employees',
-    title: 'Employees & salary',
+    title: 'Employees',
     intro: 'Everyone by stage: onboarding, active, on notice, left. Click a person for their details, salary, documents and advances.',
     points: [
       'Salary is basic pay plus allowances. A change starts from the month you choose, so earlier payslips stay right.',

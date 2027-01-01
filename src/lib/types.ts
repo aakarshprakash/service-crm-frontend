@@ -32,6 +32,7 @@ export interface TenantInfo {
   online_payments: boolean;
   portal_enabled: boolean;
   tutorial_mode: boolean;
+  idle_timeout_minutes?: number;
   require_signature?: boolean;
 }
 
@@ -525,7 +526,8 @@ export interface Lookups {
   /** Models typed on earlier units, most recent first. */
   model_suggestions: { model_no: string; brand_id: number | null }[];
   /** Working hours staff can be put on. */
-  shifts?: { id: number; name: string; start_time: string; end_time: string; grace_minutes: number; is_default: boolean }[];
+  /** weekly_offs: the shift's days off (ISO weekdays, 7 = Sunday); null = Sunday. */
+  shifts?: { id: number; name: string; start_time: string; end_time: string; grace_minutes: number; weekly_offs?: number[] | null; is_default: boolean }[];
   /** Photo sections on a visit, set by the company under Settings. */
   photo_types?: { key: string; label: string }[];
   /** Names of sections since removed, for the photos already taken under them. */
@@ -641,6 +643,14 @@ export interface AttendanceDay {
   early_minutes?: number;
   extra_minutes?: number;
   shift?: { name: string; start: string; end: string } | null;
+  /** The company's short-day rule turned this day into a half day or absent. */
+  short_day?: boolean;
+  /** A weekly off or holiday. */
+  off_day?: boolean;
+  /** The day uses times from an approved punch correction. */
+  corrected?: boolean;
+  /** Closed by the automatic punch out: counted to shift end only, until corrected. */
+  auto_out?: boolean;
 }
 
 export interface AttendanceSummary {
@@ -693,8 +703,11 @@ export interface EmployeeProfile {
   date_of_leaving: string | null;
   monthly_salary: number;
   components: SalaryComponent[] | null;
+  /** This person's own days off; null = the same as their shift. */
   weekly_offs: number[] | null;
   shift_id?: number | null;
+  /** False: paid unless on leave, without punching. */
+  track_attendance?: boolean;
   bank_name: string | null;
   bank_account: string | null;
   ifsc: string | null;
@@ -802,7 +815,8 @@ export interface Payslip {
   other_deduction: number;
   net_pay: number;
   note: string | null;
-  adjustments?: { name: string; type: 'earning' | 'deduction'; amount: number }[] | null;
+  /** rule: worked out from the attendance rules (late arrivals, overtime) on every recalculation. */
+  adjustments?: { name: string; type: 'earning' | 'deduction'; amount: number; rule?: 'late' | 'overtime' | null }[] | null;
   advance_recovery?: number;
   advance_outstanding?: number;
   advance_manual?: boolean;
@@ -1094,4 +1108,19 @@ export interface ReportData {
   rows: Record<string, unknown>[];
   summary: Record<string, string | number>;
   truncated: boolean;
+}
+
+/** A punch correction a staff member asked for. */
+export interface PunchCorrection {
+  id: number;
+  user_id: number;
+  date: string;
+  in_time: string;
+  out_time: string;
+  reason: string | null;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  decision_note: string | null;
+  created_at: string;
+  user?: { id: number; name: string; role: string };
+  decider?: { id: number; name: string } | null;
 }

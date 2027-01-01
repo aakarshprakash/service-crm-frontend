@@ -5,6 +5,7 @@ import { ShieldCheck } from 'lucide-react';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Button, Field, Input } from '@/components/ui';
 import { homePath, useAuth } from '@/auth/AuthProvider';
+import { idleNote as readIdleNote } from '@/auth/useIdleSignOut';
 import { api, ApiError, setToken, type Envelope } from '@/lib/api';
 import { safeNext } from '@/lib/utils';
 import type { AuthUser } from '@/lib/types';
@@ -23,6 +24,7 @@ export default function Login() {
   const [wait, setWait] = useState(0);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(false);
+  const [idleNote] = useState(readIdleNote);
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -63,6 +65,11 @@ export default function Login() {
       subtitle={step?.method === 'email' ? t('auth.login.emailCodeSubtitle', { email: step.sent_to }) : needsCode ? t('auth.login.twoFactorSubtitle') : t('auth.login.subtitle')}
     >
       <form onSubmit={submit} className="space-y-5" noValidate>
+        {idleNote && !error && (
+          <div className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-800" role="status">
+            You were signed out after {idleNote} minutes with no activity. Sign in again to continue.
+          </div>
+        )}
         {error && !error.field('email') && !error.field('code') && (
           <div className="rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-700" role="alert">
             {error.message}

@@ -58,7 +58,15 @@ const EmployeeDetail = lazy(() => import('@/pages/hr/EmployeeDetail'));
 const SalaryAdvancesPage = lazy(() => import('@/pages/hr/SalaryAdvancesPage'));
 const SalaryComponentsPage = lazy(() => import('@/pages/hr/SalaryComponentsPage'));
 const MyHr = lazy(() => import('@/pages/hr/MyHr'));
+const HrRulesPage = lazy(() => import('@/pages/hr/RulesPage'));
+const PunchCorrectionsPage = lazy(() => import('@/pages/hr/punchCorrections'));
+const OvertimePage = lazy(() => import('@/pages/hr/OvertimePage'));
+const HelpPage = lazy(() => import('@/pages/help/HelpPage'));
 const InventoryPage = lazy(() => import('@/pages/inventory/InventoryPage'));
+const InventoryItemPage = lazy(() => import('@/pages/inventory/ItemDetailPage'));
+const InventoryItemForm = lazy(() => import('@/pages/inventory/ItemFormPage'));
+const StockMovePage = lazy(() => import('@/pages/inventory/StockMovePage'));
+const SupplierFormPage = lazy(() => import('@/pages/inventory/SupplierFormPage'));
 const SparesOverview = lazy(() => import('@/pages/spares/OverviewPage'));
 const SparesRegister = lazy(() => import('@/pages/spares/RegisterPage'));
 const SparesQueue = lazy(() => import('@/pages/spares/WorkQueuePage'));
@@ -216,6 +224,10 @@ export default function App() {
               <Route path="/hr" element={<Office ability="hr.view"><HrToday /></Office>} />
               <Route path="/hr/attendance" element={<Office ability="hr.view"><AttendanceRegister /></Office>} />
               <Route path="/hr/leave" element={<Office ability="leave.approve"><LeaveRequests /></Office>} />
+              <Route path="/hr/corrections" element={<Office ability="hr.manage"><PunchCorrectionsPage /></Office>} />
+              <Route path="/hr/overtime" element={<Office ability="payroll.manage"><OvertimePage /></Office>} />
+              <Route path="/help" element={<RequireAuth office><HelpPage /></RequireAuth>} />
+              <Route path="/hr/help" element={<Navigate to="/help?topic=workforce" replace />} />
               <Route path="/hr/employees" element={<Office ability="payroll.manage"><EmployeesPage /></Office>} />
               <Route path="/hr/payroll" element={<Office ability="payroll.manage"><PayrollPage /></Office>} />
               <Route path="/hr/payroll/:id" element={<Office ability="payroll.manage"><PayrollRunDetail /></Office>} />
@@ -223,8 +235,18 @@ export default function App() {
               <Route path="/hr/employees/:id" element={<Office ability="payroll.manage"><EmployeeDetail /></Office>} />
               <Route path="/hr/salary-advances" element={<Office ability="payroll.manage"><SalaryAdvancesPage /></Office>} />
               <Route path="/hr/salary-components" element={<Office ability="payroll.manage"><SalaryComponentsPage /></Office>} />
+              <Route path="/hr/rules" element={<Office ability="settings.manage"><HrRulesPage /></Office>} />
               <Route path="/me" element={<Office ability="self.service"><MyHr /></Office>} />
               <Route path="/inventory" element={<Office ability="inventory.view"><InventoryPage /></Office>} />
+              <Route path="/inventory/items/new" element={<Office ability="inventory.manage"><InventoryItemForm /></Office>} />
+              <Route path="/inventory/items/:id" element={<Office ability="inventory.view"><InventoryItemPage /></Office>} />
+              <Route path="/inventory/items/:id/edit" element={<Office ability="inventory.manage"><InventoryItemForm key="edit" /></Office>} />
+              <Route path="/inventory/stock-in" element={<Office ability="inventory.manage"><StockMovePage key="in" kind="in" /></Office>} />
+              <Route path="/inventory/transfer" element={<Office ability="inventory.manage"><StockMovePage key="transfer" kind="transfer" /></Office>} />
+              <Route path="/inventory/adjust" element={<Office ability="inventory.manage"><StockMovePage key="adjust" kind="adjust" /></Office>} />
+              <Route path="/inventory/allocate" element={<Office ability="inventory.manage"><StockMovePage key="allocate" kind="allocate" /></Office>} />
+              <Route path="/inventory/suppliers/new" element={<Office ability="inventory.manage"><SupplierFormPage /></Office>} />
+              <Route path="/inventory/suppliers/:id/edit" element={<Office ability="inventory.manage"><SupplierFormPage key="edit" /></Office>} />
               <Route path="/spares" element={<Office ability="spares.view"><SparesOverview /></Office>} />
               <Route path="/spares/register" element={<Office ability="spares.view"><SparesRegister /></Office>} />
               <Route path="/spares/inspection" element={<Office ability="spares.view"><SparesQueue key="inspection" queue="inspection" /></Office>} />

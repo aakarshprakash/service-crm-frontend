@@ -70,6 +70,12 @@ export function time(value: string | null | undefined): string {
   return new Intl.DateTimeFormat(dateLocale(), { hour: 'numeric', minute: '2-digit', timeZone }).format(new Date(value));
 }
 
+/** Minutes since midnight in the company's timezone (09:30 → 570), for drawing a day. */
+export function minuteOfDay(value: string | Date): number {
+  const [h = 0, m = 0] = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value)).split(':').map(Number);
+  return h * 60 + m;
+}
+
 export function relative(value: string | null | undefined): string {
   if (!value) return '';
   const diff = (Date.now() - new Date(value).getTime()) / 1000;

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-query';
 import {
   Bell, Boxes, Building2, CalendarCheck, ChevronDown, ChevronsLeft, ChevronsRight, ClipboardList, CreditCard, FileBarChart, FileSignature, Gauge, Hammer, Home, Inbox, Landmark,
-  LayoutDashboard, ListChecks, LogIn, LogOut, MapPin, Menu, Package, PackageCheck, Receipt, Settings, ShieldCheck, Sparkles, UserCircle, Users, UsersRound, Wallet, WifiOff, Wrench, X,
+  LayoutDashboard, LifeBuoy, ListChecks, LogIn, LogOut, MapPin, Menu, Package, PackageCheck, Receipt, Settings, SlidersHorizontal, Sparkles, UserCircle, Users, Wallet, WifiOff, Wrench, X,
 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { api, setToken } from '@/lib/api';
@@ -214,25 +214,41 @@ function useNav(): NavSection[] {
     {
       label: t('section.people'),
       items: [
+        // One Employees page: whoever handles payroll gets the HR page with salaries, others the staff list without pay.
+        { to: can('payroll.manage') ? '/hr/employees' : '/team', code: 'U', label: t('nav.employees'), icon: icon(Users), show: can('payroll.manage') || can('users.view') },
         {
-          to: '/hr',
-          label: t('nav.hr'),
-          icon: icon(UsersRound),
-          show: can('hr.view') || can('leave.approve') || can('payroll.manage'),
-          code: 'H',
+          to: '/hr/attendance',
+          label: t('nav.groupAttendanceLeave'),
+          icon: icon(CalendarCheck),
+          show: can('hr.view') || can('leave.approve') || can('hr.manage'),
           children: [
-            { to: '/hr', label: t('nav.hrToday'), show: can('hr.view'), end: true, code: 'H1', tone: 'people' },
-            { to: '/hr/trips', label: t('nav.trips'), show: can('hr.view'), code: 'H2', tone: 'people' },
-            { to: '/hr/attendance', label: t('nav.attendance'), show: can('hr.view'), code: 'H3', tone: 'people' },
-            { to: '/hr/leave', label: t('nav.leave'), show: can('leave.approve'), code: 'H4', tone: 'people' },
-            { to: '/hr/employees', label: t('nav.employees'), show: can('payroll.manage'), code: 'H5', tone: 'people' },
-            { to: '/hr/payroll', label: t('nav.payroll'), show: can('payroll.manage'), code: 'H6', tone: 'people' },
-            { to: '/hr/salary-advances', label: t('nav.salaryAdvances'), show: can('payroll.manage'), code: 'H7', tone: 'people' },
-            { to: '/hr/salary-components', label: t('nav.salaryComponents'), show: can('payroll.manage'), code: 'H8', tone: 'people' },
+            { to: '/hr', label: t('nav.hrToday'), show: can('hr.view'), end: true, code: 'H1', tone: 'daily' },
+            { to: '/hr/attendance', label: t('nav.attendance'), show: can('hr.view'), code: 'H3', tone: 'daily' },
+            { to: '/hr/trips', label: t('nav.trips'), show: can('hr.view'), code: 'H2', tone: 'daily' },
+            { to: '/hr/leave', label: t('nav.leave'), show: can('leave.approve'), code: 'H4', tone: 'daily' },
+            { to: '/hr/corrections', label: t('nav.punchCorrections'), show: can('hr.manage'), code: 'H10', tone: 'daily' },
           ],
         },
-        { to: '/team', code: 'U', label: t('nav.team'), icon: icon(ShieldCheck), show: can('users.view') },
-        { to: '/me', code: 'M', label: t('nav.me'), icon: icon(CalendarCheck), show: can('self.service') },
+        {
+          to: '/hr/payroll',
+          label: t('nav.groupPayroll'),
+          icon: icon(Wallet),
+          show: can('payroll.manage'),
+          children: [
+            { to: '/hr/payroll', label: t('nav.payroll'), show: true, code: 'H5', tone: 'in' },
+            { to: '/hr/overtime', label: t('nav.overtime'), show: true, code: 'H11', tone: 'in' },
+            { to: '/hr/salary-advances', label: t('nav.salaryAdvances'), show: true, code: 'H6', tone: 'in' },
+            { to: '/hr/salary-components', label: t('nav.salaryComponents'), show: true, code: 'H8', tone: 'in' },
+          ],
+        },
+        {
+          to: '/hr/rules',
+          label: t('nav.hrSettings'),
+          icon: icon(SlidersHorizontal),
+          show: can('settings.manage'),
+          children: [{ to: '/hr/rules', label: t('nav.attendanceRules'), show: true, code: 'H9', tone: 'reports' }],
+        },
+        { to: '/me', code: 'M', label: t('nav.me'), icon: icon(UserCircle), show: can('self.service') },
       ],
     },
     {
@@ -242,6 +258,9 @@ function useNav(): NavSection[] {
     {
       label: t('section.admin'),
       items: [{ to: '/settings', code: 'G', label: t('nav.settings'), icon: icon(Settings), show: can('settings.manage') }],
+    },
+    {
+      items: [{ to: '/help', label: t('nav.help'), icon: icon(LifeBuoy), show: true }],
     },
   ];
 }
@@ -310,7 +329,9 @@ function ActiveBar({ show }: { show: boolean }) {
 function NavGroup({ item, collapsed, onExpand }: { item: NavItem; collapsed: boolean; onExpand: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const inside = location.pathname === item.to || location.pathname.startsWith(item.to + '/');
+  const path = location.pathname;
+  // The group's own path and below, or any of its pages (Workforce groups share /hr, so each page decides).
+  const inside = path === item.to || path.startsWith(item.to + '/') || !!item.children?.some((c) => path === c.to || (!c.end && path.startsWith(c.to + '/')));
   const [open, setOpen] = useState(inside);
   useEffect(() => {
     if (inside) setOpen(true);

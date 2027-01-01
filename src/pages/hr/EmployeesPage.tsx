@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
-import { FileWarning, SlidersHorizontal, UserPlus } from 'lucide-react';
-import { api, type Envelope } from '@/lib/api';
+import { FileSpreadsheet, FileText, FileWarning, UserPlus } from 'lucide-react';
+import { api, download, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useListQuery, useLookups } from '@/lib/hooks';
 import { date, daysFromToday, money, today } from '@/lib/format';
@@ -37,16 +37,24 @@ export default function EmployeesPage() {
   const stages = (list.data?.meta.stages ?? {}) as Partial<Record<EmployeeStage, number>>;
   const expiring = (list.data?.meta.expiring_documents ?? []) as Expiring[];
   const working = (stages.onboarding ?? 0) + (stages.active ?? 0) + (stages.notice ?? 0);
+  // The file follows what's on screen: the same search, role and stage.
+  const exportAs = (format: 'xlsx' | 'pdf') => {
+    const query = new URLSearchParams({ format, ...Object.fromEntries(Object.entries(f).filter(([k, v]) => v && k !== 'page')) });
+    download(`/hr/employees/export?${query}`, `employees.${format}`).catch((err) => toast.error(err.message));
+  };
 
   return (
     <>
       <PageHeader
-        title="Employees & salary"
+        title="Employees"
         description="Everyone’s details, salary and documents, from joining to leaving. Payroll is worked out from these."
         actions={
           <>
-            <Button variant="secondary" icon={<SlidersHorizontal className="h-4 w-4" />} onClick={() => navigate('/hr/salary-components')}>
-              Salary components
+            <Button variant="secondary" icon={<FileSpreadsheet className="h-4 w-4" />} onClick={() => exportAs('xlsx')}>
+              Excel
+            </Button>
+            <Button variant="secondary" icon={<FileText className="h-4 w-4" />} onClick={() => exportAs('pdf')}>
+              PDF
             </Button>
             {can('users.manage') && (
               <Hint text="Adds the person with a login, starts their onboarding and opens their page, where you add documents, bank details and salary.">
@@ -58,8 +66,7 @@ export default function EmployeesPage() {
           </>
         }
       />
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Monthly payroll (gross)" value={money((list.data?.meta.monthly_payroll as number) ?? 0)} tone="blue" />
+      <div className="mb-6 grid grid-cols-3 gap-3">
         <StatCard label="Working here" value={list.data ? working : '–'} tone="green" onClick={() => list.setFilter('stage', 'current')} />
         <StatCard label="Onboarding" value={stages.onboarding ?? '–'} tone="violet" onClick={() => list.setFilter('stage', 'onboarding')} />
         <StatCard label="On notice" value={stages.notice ?? '–'} tone={stages.notice ? 'amber' : 'slate'} onClick={() => list.setFilter('stage', 'notice')} />

@@ -62,6 +62,9 @@ export function setToken(token: string | null) {
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
+    // A new sign-in (or sign-out) starts the idle clock afresh (see auth/useIdleSignOut).
+    localStorage.removeItem('servicecrm.lastActivity');
+    if (token) sessionStorage.removeItem('servicecrm.idleSignedOut');
   } catch {
     /* private mode / blocked storage — the session just won't survive a reload. */
   }

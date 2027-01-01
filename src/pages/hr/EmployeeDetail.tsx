@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import type { ChecklistItem, EmployeeDetail as Detail, EmployeeDocument, EmployeeProfile } from '@/lib/types';
 import { Avatar, Badge, Button, Card, Checkbox, ConfirmDialog, DefinitionList, EmptyState, Field, Input, Modal, PageHeader, QueryState, Select, Tabs, Textarea, toast } from '@/components/ui';
 import { PasswordActions } from '@/pages/users/PasswordActions';
-import { EMPLOYMENT, EXIT_TYPES, StageBadge, WEEKDAYS } from './employeeParts';
+import { EMPLOYMENT, EXIT_TYPES, StageBadge, WorkingDaysPicker, workingDaysLabel } from './employeeParts';
 import { monthName, num } from './hrParts';
 import { RUN_TONE } from './PayrollPage';
 import { AdvanceRow, NewAdvance } from './SalaryAdvancesPage';
@@ -29,6 +29,7 @@ export default function EmployeeDetail() {
   const tab = (params.get('tab') ?? 'overview') as Tab;
   const key = ['hr', 'employee', id];
   const q = useQuery({ queryKey: key, queryFn: () => api.get<Envelope<Detail>>(`/hr/employees/${id}`).then((r) => r.data) });
+  const { data: lookups } = useLookups();
   const [dialog, setDialog] = useState<'personal' | 'job' | 'bank' | 'salary' | 'exit' | 'complete' | 'rejoin' | 'activate' | 'advance' | null>(null);
   const close = () => setDialog(null);
   const stage = useApiMutation((body: object) => api.post<Envelope<Detail>>(`/hr/employees/${id}/stage`, body), {
@@ -134,7 +135,8 @@ export default function EmployeeDetail() {
                       ['Joined', p.date_of_joining && date(p.date_of_joining)],
                       ['Probation ends', p.probation_ends_on && date(p.probation_ends_on)],
                       ['Shift', p.shift?.name ?? 'Company default'],
-                      ['Weekly off', (p.weekly_offs ?? [7]).map((w) => WEEKDAYS[w - 1]?.[1]).join(', ') || 'None'],
+                      ['Attendance', p.track_attendance === false ? 'Not tracked (paid unless on leave)' : 'From punches'],
+                      ['Working days', p.weekly_offs ? `${workingDaysLabel(p.weekly_offs)} (own days)` : `${workingDaysLabel(shiftOf(lookups?.shifts, p.shift?.id)?.weekly_offs)} (from shift)`],
                     ]}
                   />
                 </Card>
@@ -303,8 +305,11 @@ function DetailsDialog({ part, userId, profile: p, onClose }: { part: 'personal'
     bank: ['bank_name', 'bank_account', 'ifsc', 'pan', 'uan', 'esi_no'],
   }[part] as (keyof EmployeeProfile)[];
   const [form, setForm] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((k) => [k, String(p[k] ?? '')])));
-  const [offs, setOffs] = useState<number[]>(p.weekly_offs ?? [7]);
-  const m = useApiMutation(() => api.put(`/hr/employees/${userId}`, { ...Object.fromEntries(fields.map((k) => [k, form[k]?.trim() || null])), ...(part === 'job' ? { weekly_offs: offs } : {}) }), {
+  // Working days come from the shift unless this person has days of their own.
+  const [own, setOwn] = useState(p.weekly_offs != null);
+  const [tracked, setTracked] = useState(p.track_attendance ?? true);
+  const [offs, setOffs] = useState<number[]>(p.weekly_offs ?? shiftOf(lookups?.shifts, p.shift?.id)?.weekly_offs ?? [7]);
+  const m = useApiMutation(() => api.put(`/hr/employees/${userId}`, { ...Object.fromEntries(fields.map((k) => [k, form[k]?.trim() || null])), ...(part === 'job' ? { weekly_offs: own ? offs : null, track_attendance: tracked } : {}) }), {
     invalidate: [['hr', 'employee', userId], ['hr-employees']],
     toastValidation: false,
     onSuccess: onClose,
@@ -377,7 +382,7 @@ function DetailsDialog({ part, userId, profile: p, onClose }: { part: 'personal'
             </Field>
             {text('date_of_joining', 'Joining date', { type: 'date', hint: 'Days before it are not paid.' })}
             {text('probation_ends_on', 'Probation ends', { type: 'date' })}
-            <Field label="Shift" error={e('shift_id')} hint="Used to spot late arrival and extra time.">
+            <Field label="Shift" error={e('shift_id')} hint="Their working hours and working days.">
               <Select value={form.shift_id} onChange={(ev) => set('shift_id', ev.target.value)}>
                 <option value="">{lookups?.shifts?.some((s) => s.is_default) ? 'Company default' : 'No shift'}</option>
                 {lookups?.shifts?.map((s) => (
@@ -387,18 +392,35 @@ function DetailsDialog({ part, userId, profile: p, onClose }: { part: 'personal'
                 ))}
               </Select>
             </Field>
-            <Field label="Weekly off" error={e('weekly_offs')}>
-              <div className="flex flex-wrap gap-1">
-                {WEEKDAYS.map(([w, l]) => {
-                  const on = offs.includes(w);
-                  return (
-                    <button key={w} type="button" aria-pressed={on} onClick={() => setOffs((o) => (on ? o.filter((x) => x !== w) : [...o, w]))} className={cn('rounded-md border px-2.5 py-1.5 text-xs', on ? 'border-brand-600 bg-brand-50 font-medium text-brand-800' : 'border-slate-300 text-slate-600')}>
-                      {l}
-                    </button>
-                  );
-                })}
-              </div>
+            <Field label="Working days" error={e('weekly_offs')}>
+              {(() => {
+                const shiftOffs = shiftOf(lookups?.shifts, form.shift_id ? Number(form.shift_id) : undefined)?.weekly_offs ?? [7];
+                return (
+                  <div className="space-y-2">
+                    <Select
+                      aria-label="Working days"
+                      value={own ? 'own' : 'shift'}
+                      onChange={(ev) => {
+                        setOwn(ev.target.value === 'own');
+                        setOffs(shiftOffs);
+                      }}
+                    >
+                      <option value="shift">Same as their shift ({workingDaysLabel(shiftOffs)})</option>
+                      <option value="own">Different days for this person</option>
+                    </Select>
+                    {own && <WorkingDaysPicker offs={offs} onChange={setOffs} />}
+                  </div>
+                );
+              })()}
             </Field>
+            <div className="sm:col-span-2">
+              <Checkbox
+                checked={!tracked}
+                onChange={(v) => setTracked(!v)}
+                label="Doesn’t punch in (attendance not tracked)"
+                description="For owners or managers who don’t punch. Payroll pays them for every working day unless they are on leave."
+              />
+            </div>
           </>
         )}
         {part === 'bank' && (
@@ -784,4 +806,9 @@ function JoinDialog({ title, open, action, joined, m, onClose }: { title: string
       </div>
     </Modal>
   );
+}
+
+/** A person's shift: their own if they have one, else the company default. */
+function shiftOf<T extends { id: number; is_default: boolean }>(shifts: T[] | undefined, id: number | undefined): T | undefined {
+  return shifts?.find((x) => x.id === id) ?? shifts?.find((x) => x.is_default);
 }

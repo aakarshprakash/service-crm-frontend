@@ -9,6 +9,7 @@ import type { PayrollRun, Payslip } from '@/lib/types';
 import { Badge, Button, Card, ConfirmDialog, DataTable, Field, Input, Modal, PageHeader, QueryState, Select, StatCard, toast } from '@/components/ui';
 import { Hint } from '@/components/tutorial';
 import { RUN_TONE } from './PayrollPage';
+import { AttendanceWaiting } from './OvertimePage';
 import { monthName, num } from './hrParts';
 
 export const slipDeductions = (p: Payslip) => (p.deductions ?? []).reduce((a, d) => a + d.amount, 0) + p.lop_amount + p.other_deduction + (p.advance_recovery ?? 0);
@@ -95,6 +96,7 @@ export default function PayrollRunDetail() {
             <StatCard label="Deductions" value={money(run.total_deductions)} tone="amber" />
             <StatCard label="Net pay" value={money(run.total_net)} tone="green" />
           </div>
+          {draft && <AttendanceWaiting month={run.month} after="Decide them, then press Recalculate so this draft uses them." />}
           {missing.length > 0 && (
             <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
               <p className="font-medium">Not on this payroll</p>
