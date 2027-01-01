@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Financial year on Ledger and Profit & loss:** the period list ends with the company's financial years, so an earlier year opens in one step. "Financial year" on the Ledger page (was "Opening balances") sets the month the year starts in, corrects the opening balances, or starts new books from a later date while the earlier ones stay viewable, with an undo. Needs the backend with `/books/years`.
 - **Approving a salary advance pays it.** Approve (and New advance) ask Paid by (cash, UPI, bank transfer, cheque) and an optional reference; the advance is in today's expenses, daily register and day book. Record payment stays for advances approved earlier.
 - **Settings → Jobs: Voice note to leave a job pending.** Off by default. When on, the technician app asks for a voice note before a visit can be closed as Pending (not Part pending).
 - **Cash close opens on Today:** today's handovers plus older ones still to check. All and the date range still work; picking a date switches to All.
