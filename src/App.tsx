@@ -35,6 +35,7 @@ const RegisterPage = lazy(() => import('@/pages/accounts/RegisterPage'));
 const ExpenseClaimsPage = lazy(() => import('@/pages/expenses/ExpenseClaimsPage'));
 const ShareLocation = lazy(() => import('@/pages/public/ShareLocation'));
 const LedgerPage = lazy(() => import('@/pages/accounts/LedgerPage'));
+const FinancialYearsPage = lazy(() => import('@/pages/accounts/FinancialYearsPage'));
 const EnquiriesPage = lazy(() => import('@/pages/enquiries/EnquiriesPage'));
 const EnquiryDetail = lazy(() => import('@/pages/enquiries/EnquiryDetail'));
 const AssetsPage = lazy(() => import('@/pages/assets/AssetsPage'));
@@ -138,7 +139,7 @@ function Home() {
 
 /**
  * Cash & bank and the day book became parts of the ledger: old links and bookmarks land on the same view there.
- * ?book=cash|bank → that account, ?book=transfers → Cash, ?opening=1 → opening balances; the period is kept.
+ * ?book=cash|bank → that account, ?book=transfers → Cash, ?opening=1 → Financial years, where they are set; the period is kept.
  */
 function LegacyBooks({ dayBook }: { dayBook?: boolean }) {
   const { search } = useLocation();
@@ -147,7 +148,7 @@ function LegacyBooks({ dayBook }: { dayBook?: boolean }) {
   for (const k of ['from', 'to', 'branch_id']) if (old.get(k)) next.set(k, old.get(k)!);
   if (dayBook) next.set('tab', 'day-book');
   else if (old.get('book') === 'bank') next.set('account', 'bank');
-  if (old.get('opening') === '1') next.set('opening', '1');
+  if (old.get('opening') === '1') return <Navigate to="/accounts/financial-years" replace />;
   if (old.get('book') === 'register') return <Navigate to={`/accounts/register${old.get('day') ? `?day=${old.get('day')}` : ''}`} replace />;
   const q = next.toString();
   return <Navigate to={`/accounts/ledger${q ? `?${q}` : ''}`} replace />;
@@ -212,6 +213,7 @@ export default function App() {
               <Route path="/accounts/cash-bank" element={<LegacyBooks />} />
               <Route path="/accounts/books" element={<LegacyBooks dayBook />} />
               <Route path="/accounts/profit-loss" element={<Office ability="accounts.view"><ProfitLossPage /></Office>} />
+              <Route path="/accounts/financial-years" element={<Office ability="accounts.view"><FinancialYearsPage /></Office>} />
               <Route path="/accounts/cash-close" element={<Office ability="cash.verify"><AccountsPage /></Office>} />
               <Route path="/accounts/cash-close/:id" element={<Office ability="cash.verify"><CashCloseDetail /></Office>} />
               {/* Pre-2.1 links */}

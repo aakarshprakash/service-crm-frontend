@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeftRight, Check, ChevronRight, Info, Printer, Scale, Settings2, Trash2, Users } from 'lucide-react';
+import { ArrowLeftRight, CalendarRange, Check, ChevronRight, Info, Printer, Scale, Trash2, Users } from 'lucide-react';
 import { api, type Envelope } from '@/lib/api';
 import { useAuth } from '@/auth/AuthProvider';
 import { useApiMutation } from '@/lib/hooks';
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { Button, Card, ConfirmDialog, EmptyState, PageHeader, QueryState, SearchInput, Select, Tabs } from '@/components/ui';
 import { PeriodFilter, usePeriod } from '@/components/period';
 import { DayBook } from './dayBook';
-import { OpeningDialog, TransferDialog } from './bookDialogs';
+import { TransferDialog } from './bookDialogs';
 
 type Group = 'assets' | 'liabilities' | 'equity' | 'income' | 'expenses';
 interface Account { code: string; name: string; group: Group; kind: string; note: string | null; opening: number; debit: number; credit: number; closing: number }
@@ -81,7 +81,7 @@ export default function LedgerPage() {
   const account = params.get('account') || 'cash';
   const { can } = useAuth();
   const manage = can('expenses.manage');
-  const [dialog, setDialog] = useState<'transfer' | 'opening' | null>(params.get('opening') === '1' ? 'opening' : null);
+  const [dialog, setDialog] = useState<'transfer' | null>(null);
   const tb = useQuery({
     queryKey: ['books', 'accounts', period.from, period.to],
     queryFn: () => api.get<Envelope<TrialBalance>>('/books/accounts', { from: period.from, to: period.to }).then((r) => r.data),
@@ -100,9 +100,11 @@ export default function LedgerPage() {
             </Button>
             {manage && (
               <>
-                <Button variant="secondary" icon={<Settings2 className="h-4 w-4" />} onClick={() => setDialog('opening')}>
-                  Financial year
-                </Button>
+                <Link to="/accounts/financial-years">
+                  <Button variant="secondary" icon={<CalendarRange className="h-4 w-4" />}>
+                    Financial years
+                  </Button>
+                </Link>
                 <Button variant="secondary" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={() => setDialog('transfer')}>
                   Cash ↔ bank
                 </Button>
@@ -129,9 +131,9 @@ export default function LedgerPage() {
           <Info className="h-4 w-4 shrink-0" aria-hidden />
           Opening balances aren’t set, so Cash and Bank start from zero.
           {manage && (
-            <button type="button" onClick={() => setDialog('opening')} className="font-medium underline">
+            <Link to="/accounts/financial-years" className="font-medium underline">
               Set them now
-            </button>
+            </Link>
           )}
         </p>
       )}
@@ -145,14 +147,6 @@ export default function LedgerPage() {
       )}
 
       {dialog === 'transfer' && <TransferDialog onClose={() => setDialog(null)} />}
-      {dialog === 'opening' && (
-        <OpeningDialog
-          onClose={() => {
-            setDialog(null);
-            set({ opening: undefined });
-          }}
-        />
-      )}
     </>
   );
 }

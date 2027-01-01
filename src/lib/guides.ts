@@ -186,7 +186,7 @@ const guides: (Guide & { pattern: string; roles?: Role[] })[] = [
       'Bills post to Customers and to Sales (before GST) and GST payable, on the bill date. Payments move money from Customers to Cash or Bank.',
       'Pick an account on the left to see its entries with a running Dr / Cr balance. Customers opens one ledger per customer.',
       'Trial balance lists every account; its debit and credit totals always agree.',
-      'Day book is every rupee in and out, in date order. Opening balances and Cash ↔ bank are in the buttons at the top.',
+      'Day book is every rupee in and out, in date order. Cash ↔ bank is in the buttons at the top.',
     ],
   },
   {
@@ -195,7 +195,7 @@ const guides: (Guide & { pattern: string; roles?: Role[] })[] = [
     title: 'Accounts',
     intro: 'Your business money at a glance. Everything is on a cash basis: income counts when it is received.',
     points: [
-      'Office cash, Bank & UPI and cash with technicians are separate, so nothing is counted twice. Set your opening balances once under Ledger.',
+      'Office cash, Bank & UPI and cash with technicians are separate, so nothing is counted twice. Set your opening balances once under Financial years.',
       'Receivable is what customers still owe; click it to see who and for how long.',
       'Cash with technicians is money collected in the field but not yet handed in at the daily cash close.',
     ],
@@ -216,6 +216,17 @@ const guides: (Guide & { pattern: string; roles?: Role[] })[] = [
     title: 'Receipts',
     intro: 'Every payment received: at the office, by technicians in the field and online.',
     points: ['Filter by method or by who collected it. Export the full register from Reports → Receipts Register.'],
+  },
+  {
+    id: 'financial-years',
+    pattern: '/accounts/financial-years',
+    title: 'Financial years',
+    intro: 'Every year with what it opened and closed with.',
+    points: [
+      'When a year is over, press Close year. It lists anything still to settle: expenses waiting for approval and cash technicians have not handed over.',
+      'Then confirm what the new year starts with. It is filled in from the closing balance; what customers owe carries forward by itself.',
+      'A closed year can be viewed but not changed. An admin can reopen the latest one, with a reason.',
+    ],
   },
   {
     id: 'profit-loss',

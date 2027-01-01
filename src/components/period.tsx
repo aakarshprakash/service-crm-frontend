@@ -16,13 +16,11 @@ function shiftMonth(back: number): { from: string; to: string } {
   return { from: `${d.getFullYear()}-${mm}-01`, to: `${d.getFullYear()}-${mm}-${last}` };
 }
 
-export interface BookYear { label: string; from: string; to: string; current: boolean }
-export interface BookOpening { date: string; cash: number; bank: number }
-export interface BookYears { start_month: number; years: BookYear[]; openings: BookOpening[] }
+export interface BookYear { label: string; from: string; to: string; current: boolean; closed?: boolean }
 
-/** The company's financial years (newest first), the month they start in, and the opening balances of its books. */
+/** The company's financial years, newest first. */
 export function useBookYears() {
-  return useQuery({ queryKey: ['books', 'years'], queryFn: () => api.get<Envelope<BookYears>>('/books/years').then((r) => r.data), staleTime: 5 * 60_000 });
+  return useQuery({ queryKey: ['books', 'years'], queryFn: () => api.get<Envelope<{ years: BookYear[] }>>('/books/years').then((r) => r.data), staleTime: 5 * 60_000 });
 }
 
 /** The dates a financial year covers; the current one runs up to today. */
@@ -77,7 +75,7 @@ export function PeriodFilter({ state, branches = true, children }: { state: Retu
             {years.map((y) => (
               <option key={y.label} value={`fy-${y.label}`}>
                 {y.label}
-                {y.current ? ' (this year)' : ''}
+                {y.current ? ' (this year)' : y.closed ? ' (closed)' : ''}
               </option>
             ))}
           </optgroup>
