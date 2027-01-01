@@ -125,7 +125,7 @@ export function OfficeCloseBand({ date, close, locked, isToday }: { date: string
     return (
       <div className="flex items-center gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4 text-sm text-slate-600">
         <Lock className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
-        This day is closed, so its entries can’t be changed. The cash was counted on a later day.
+        This day is closed, so its entries can’t be changed.
       </div>
     );
   }

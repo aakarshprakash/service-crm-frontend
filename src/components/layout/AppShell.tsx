@@ -185,6 +185,7 @@ function useNav(): NavSection[] {
             { to: '/accounts/expenses', label: t('nav.expenses'), show: can('expenses.manage'), group: t('nav.groupOut'), also: ['/accounts/expense-claims'], code: 'A6', tone: 'out' },
             { to: '/accounts/ledger', label: t('nav.ledger'), show: accounts, group: t('nav.groupReports'), code: 'A7', tone: 'reports' },
             { to: '/accounts/profit-loss', label: t('nav.profitLoss'), show: accounts, group: t('nav.groupReports'), code: 'A8', tone: 'reports' },
+            { to: '/accounts/financial-years', label: t('nav.financialYears'), show: accounts, group: t('nav.groupReports'), code: 'A9', tone: 'reports' },
           ],
         },
       ],

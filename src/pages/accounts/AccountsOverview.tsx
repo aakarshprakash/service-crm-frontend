@@ -76,7 +76,7 @@ export default function AccountsOverview() {
             {!d.opening.date && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                 <span>Set your opening cash and bank balances so the cash and bank books show real balances.</span>
-                <Link to="/accounts/ledger?opening=1" className="font-medium underline">
+                <Link to="/accounts/financial-years" className="font-medium underline">
                   Set opening balances
                 </Link>
               </div>

@@ -52,6 +52,8 @@ interface SettingsData {
     notifications: { sms: boolean; whatsapp: boolean; push: boolean; email?: boolean };
     online_payments: boolean;
     strict_cash_close: boolean;
+    /** The month the financial year starts in; April when never chosen. */
+    books?: { fy_start_month?: number };
     customer_portal: boolean;
     tutorial_mode: boolean;
     idle_timeout_minutes?: number;
@@ -687,6 +689,8 @@ function BrandUpload({ kind, label, has }: { kind: 'signature' | 'stamp'; label:
   );
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 const NUMBER_DATE_OPTIONS: [string, string][] = [
   ['none', 'No date'],
   ['yy', 'Year (26)'],
@@ -784,7 +788,7 @@ function Preferences({ data }: { data: SettingsData }) {
   const [next, setNext] = useState(savedNext);
   useEffect(() => setNext(savedNext), [savedNext]);
   const changedNext = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== savedNext[k as NumberType]));
-  const m = useApiMutation(() => api.put('/settings/preferences', { ...s, next_numbers: changedNext }), { invalidate: [['settings'], ['lookups'], ['job-quick-counts'], ['location-analysis'], ['approvals']], toastValidation: false, onSuccess: () => refresh() });
+  const m = useApiMutation(() => api.put('/settings/preferences', { ...s, next_numbers: changedNext }), { invalidate: [['settings'], ['lookups'], ['job-quick-counts'], ['location-analysis'], ['approvals'], ['books']], toastValidation: false, onSuccess: () => refresh() });
   const e = (n: string) => fieldError(m.error, n);
   const dirty = JSON.stringify(s) !== JSON.stringify(data.settings) || Object.keys(changedNext).length > 0;
   const numberProps = (type: NumberType) => ({ next: next[type], onNext: (n: number) => setNext({ ...next, [type]: n }) });
@@ -977,6 +981,22 @@ function Preferences({ data }: { data: SettingsData }) {
           note={!data.features.online_payments ? notInPlan : undefined}
         />
         <SettingRow title="Close cash day by day" desc="A technician must hand over earlier days’ cash before closing today. Admins can always override." checked={s.strict_cash_close} onChange={(v) => setS({ ...s, strict_cash_close: v })} />
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 py-4 last:pb-0">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-900">Financial year</p>
+            <p className="mt-0.5 text-sm text-slate-500">The months your accounts run for. Set it once, before closing a year.</p>
+            {e('books.fy_start_month') && <p className="mt-1 text-xs text-red-600">{e('books.fy_start_month')}</p>}
+          </div>
+          <div className="w-60">
+            <Select value={s.books?.fy_start_month ?? 4} onChange={(ev) => setS({ ...s, books: { ...s.books, fy_start_month: Number(ev.target.value) } })} aria-label="Financial year">
+              {MONTHS.map((name, i) => (
+                <option key={name} value={i + 1}>
+                  {name} to {MONTHS[(i + 11) % 12]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
       </SettingGroup>
 
       <SettingGroup icon={<Hash className="h-4 w-4" />} title="Numbering" desc="How job, invoice and receipt numbers are made. Changes apply to new numbers; ones already issued stay as they are.">

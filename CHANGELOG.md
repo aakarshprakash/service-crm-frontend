@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Accounts → Financial years** (menu code A9): every year with its opening and closing balance. "Close year" lists what is still to settle, then asks only for the new year's opening balance, filled in from the closing one. A closed year can be viewed but not changed; an admin can reopen the latest, with a reason. Replaces the "Financial year & opening balances" window on the Ledger page. The month the year starts in moved to Settings → Preferences → Payments & cash. Needs the backend with `/books/financial-years`.
 - **Financial year on Ledger and Profit & loss:** the period list ends with the company's financial years, so an earlier year opens in one step. "Financial year" on the Ledger page (was "Opening balances") sets the month the year starts in, corrects the opening balances, or starts new books from a later date while the earlier ones stay viewable, with an undo. Needs the backend with `/books/years`.
 - **Approving a salary advance pays it.** Approve (and New advance) ask Paid by (cash, UPI, bank transfer, cheque) and an optional reference; the advance is in today's expenses, daily register and day book. Record payment stays for advances approved earlier.
 - **Settings → Jobs: Voice note to leave a job pending.** Off by default. When on, the technician app asks for a voice note before a visit can be closed as Pending (not Part pending).
