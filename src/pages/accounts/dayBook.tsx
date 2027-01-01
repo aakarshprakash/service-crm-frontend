@@ -137,11 +137,11 @@ export function DayBook({ period }: { period: Period }) {
   );
 }
 
-/** Day-book stamps arrive already in the company's timezone ("2026-10-01 14:05"), so format without converting. */
+/** Day-book stamps arrive already in the company's timezone ("2026-10-01 14:05"), so format without converting. Entries with a date only come as midnight. */
 function localStamp(at: string, dateOnly: boolean) {
   const [d, t] = at.split(' ');
   const day = date(d);
-  if (dateOnly || !t) return day;
+  if (dateOnly || !t || t === '00:00') return day;
   const [h, m] = t.split(':').map(Number) as [number, number];
   return `${day}, ${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }

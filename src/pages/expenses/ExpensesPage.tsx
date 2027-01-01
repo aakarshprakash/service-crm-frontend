@@ -137,7 +137,7 @@ export default function ExpensesPage() {
 /** Everywhere an expense shows, including a technician's settlement popup and the office cash. */
 const EXPENSE_KEYS = [['expenses'], ['books'], ['cash-summary'], ['cash-overview'], ['cash-closes'], ['cash-close'], ['office-day-close']];
 
-/** Not a real category: it puts the money in a technician's office wallet. It is an expense only once they spend it. */
+/** Not a real category: it puts the money in a technician's office wallet. The register pays it now; expense reports count what they spend. */
 const WALLET_ADVANCE = 'wallet';
 
 type EditableExpense = Omit<Expense, 'created_at'>;
@@ -229,7 +229,7 @@ export function ExpenseDialog({ expense, onClose, defaultDate }: { expense: Edit
         <Field label="Amount" required error={e('amount')}>
           <Input inputMode="decimal" value={form.amount} onChange={(ev) => set('amount', ev.target.value.replace(/[^\d.]/g, ''))} />
         </Field>
-        <Field label="Category" required error={e('expense_category_id')} className={toWallet ? 'sm:col-span-2' : undefined} hint={toWallet ? 'Their expenses are paid from this first. It counts as an expense when they spend it, and is not part of what they hand over.' : 'Manage categories in Settings → Master data.'}>
+        <Field label="Category" required error={e('expense_category_id')} className={toWallet ? 'sm:col-span-2' : undefined} hint={toWallet ? 'Shows as paid in the daily register today. Their expenses are paid from it first and are not paid again. Not part of what they hand over.' : 'Manage categories in Settings → Master data.'}>
           <Select value={form.expense_category_id} onChange={(ev) => set('expense_category_id', ev.target.value)}>
             <option value="">Select…</option>
             {!expense && <option value={WALLET_ADVANCE}>Wallet advance (to a technician)</option>}
