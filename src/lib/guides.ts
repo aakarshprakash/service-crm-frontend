@@ -271,6 +271,8 @@ const guides: (Guide & { pattern: string; roles?: Role[] })[] = [
       'Salary is basic pay plus allowances. A change starts from the month you choose, so earlier payslips stay right.',
       'The joining and leaving checklists tick most items by themselves: papers uploaded, assets returned, cash settled.',
       'Staff without a salary are left out of payroll.',
+      'Edit login & roles on their page changes the name, mobile, email, role, extra roles, branch and areas. Access & security shows their devices, resets the password and turns off two-step sign-in.',
+      'Deactivate stops someone signing in straight away. Resend invite is there until they accept it.',
     ],
   },
   {

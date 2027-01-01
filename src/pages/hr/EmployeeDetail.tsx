@@ -8,16 +8,20 @@ import { useAuth } from '@/auth/AuthProvider';
 import { fieldError, useApiMutation, useLookups } from '@/lib/hooks';
 import { date, dateTime, daysFromToday, money, today } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { ChecklistItem, EmployeeDetail as Detail, EmployeeDocument, EmployeeProfile } from '@/lib/types';
+import type { ChecklistItem, EmployeeDetail as Detail, EmployeeDocument, EmployeeProfile, StaffUser } from '@/lib/types';
 import { Avatar, Badge, Button, Card, Checkbox, ConfirmDialog, DefinitionList, EmptyState, Field, Input, Modal, PageHeader, QueryState, Select, Tabs, Textarea, toast } from '@/components/ui';
+import { StatusBadge } from '@/components/domain';
 import { PasswordActions } from '@/pages/users/PasswordActions';
+import { AccessTab, AttendanceTab, JobStats, LeaveTab, RecentJobs, type MemberStats } from '@/pages/users/TeamMember';
+import { UserDialog } from '@/pages/users/TeamPage';
+import { ContactLinks, DutyBadge, LoginActions, RoleBadges } from '@/pages/users/userParts';
 import { EMPLOYMENT, EXIT_TYPES, StageBadge, WorkingDaysPicker, workingDaysLabel } from './employeeParts';
 import { monthName, num } from './hrParts';
 import { RUN_TONE } from './PayrollPage';
 import { AdvanceRow, NewAdvance } from './SalaryAdvancesPage';
 import { SalaryEditor } from './SalaryEditor';
 
-type Tab = 'overview' | 'salary' | 'advances' | 'documents' | 'leave';
+type Tab = 'overview' | 'access' | 'attendance' | 'salary' | 'advances' | 'documents' | 'leave';
 
 /** One employee: who they are, their salary, papers, advances and what is left to do when joining or leaving. */
 export default function EmployeeDetail() {
@@ -29,8 +33,12 @@ export default function EmployeeDetail() {
   const tab = (params.get('tab') ?? 'overview') as Tab;
   const key = ['hr', 'employee', id];
   const q = useQuery({ queryKey: key, queryFn: () => api.get<Envelope<Detail>>(`/hr/employees/${id}`).then((r) => r.data) });
+  // Their login: roles, areas, duty and job numbers. An accountant sees the HR details only.
+  const login = useQuery({ queryKey: ['users', id], queryFn: () => api.get<Envelope<StaffUser & { stats?: MemberStats | null }>>(`/users/${id}`).then((r) => r.data), enabled: can('users.view') });
+  const u = login.data;
+  const manage = can('users.manage');
   const { data: lookups } = useLookups();
-  const [dialog, setDialog] = useState<'personal' | 'job' | 'bank' | 'salary' | 'exit' | 'complete' | 'rejoin' | 'activate' | 'advance' | null>(null);
+  const [dialog, setDialog] = useState<'personal' | 'job' | 'bank' | 'salary' | 'exit' | 'complete' | 'rejoin' | 'activate' | 'advance' | 'login' | null>(null);
   const close = () => setDialog(null);
   const stage = useApiMutation((body: object) => api.post<Envelope<Detail>>(`/hr/employees/${id}/stage`, body), {
     invalidate: [['hr-employees'], ['users']],
@@ -56,11 +64,20 @@ export default function EmployeeDetail() {
               <span className="flex flex-wrap items-center gap-3">
                 <Avatar name={d.user.name} className="h-11 w-11 text-sm" />
                 {d.user.name} <StageBadge stage={p.stage} />
+                {u && <RoleBadges role={u.role} extra={u.extra_roles} />}
+                {u && u.status !== 'active' && <StatusBadge status={u.status} />}
+                {u?.role === 'technician' && u.status === 'active' && <DutyBadge status={u.punch_status} />}
               </span>
             }
             description={[p.employee_code, p.designation ?? t(`role.${d.user.role}`), p.department, d.user.branch].filter(Boolean).join(' · ')}
             actions={
               <>
+                <ContactLinks phone={d.user.phone} email={d.user.email} />
+                {manage && u && (
+                  <Button variant="secondary" icon={<Pencil className="h-4 w-4" />} onClick={() => setDialog('login')}>
+                    Edit login & roles
+                  </Button>
+                )}
                 {p.stage === 'active' && (
                   <Button variant="secondary" icon={<LogOut className="h-4 w-4" />} disabled={d.user.id === me?.id} onClick={() => setDialog('exit')}>
                     Start exit
@@ -102,6 +119,8 @@ export default function EmployeeDetail() {
             onChange={(v) => setParams(v === 'overview' ? {} : { tab: v }, { replace: true })}
             tabs={[
               { value: 'overview', label: 'Overview' },
+              ...(manage && u ? [{ value: 'access' as Tab, label: 'Access & security' }] : []),
+              ...(can('hr.view') && u ? [{ value: 'attendance' as Tab, label: 'Attendance' }] : []),
               { value: 'salary', label: 'Salary' },
               { value: 'advances', label: 'Advances', count: d.advances.length || undefined },
               { value: 'documents', label: 'Documents', count: d.documents.length || undefined },
@@ -109,6 +128,11 @@ export default function EmployeeDetail() {
             ]}
           />
 
+          {tab === 'overview' && u?.stats && (
+            <div className="mb-6">
+              <JobStats stats={u.stats} />
+            </div>
+          )}
           {tab === 'overview' && (
             <div className="grid gap-6 lg:grid-cols-5">
               <div className="space-y-6 lg:col-span-3">
@@ -155,15 +179,32 @@ export default function EmployeeDetail() {
               </div>
               <div className="space-y-6 lg:col-span-2">
                 <Checklist userId={id} detail={d} />
-                {can('users.manage') && d.user.id !== me?.id && d.user.status !== 'inactive' && (
-                  <Card title="Login" actions={<Link to={`/team/${id}`} className="text-sm text-brand-700 hover:underline">Role & devices</Link>}>
-                    <p className="mb-3 text-sm text-slate-600">{d.user.last_login_at ? `Last signed in ${dateTime(d.user.last_login_at)}` : 'Has not signed in yet.'}</p>
-                    <PasswordActions user={d.user} />
+                {u && (
+                  <Card title="Login & roles" actions={manage && <EditButton onClick={() => setDialog('login')} />}>
+                    <DefinitionList
+                      columns={1}
+                      items={[
+                        ['Role', <RoleBadges key="r" role={u.role} extra={u.extra_roles} />],
+                        ['Sign-in', <StatusBadge key="s" status={u.status} />],
+                        ['Branch', u.branch?.name],
+                        ...(u.role === 'technician' ? [['Areas covered', u.service_locations?.length ? u.service_locations.map((l) => l.name).join(', ') : 'None: auto-assignment skips them'] as [string, string]] : []),
+                        ['Last sign-in', u.last_login_at ? dateTime(u.last_login_at) : 'Never'],
+                      ]}
+                    />
+                    {manage && u.id !== me?.id && (
+                      <div className="mt-4 space-y-2">
+                        {u.status !== 'inactive' && <PasswordActions user={u} />}
+                        <LoginActions user={u} exited={p.stage === 'exited'} />
+                      </div>
+                    )}
                   </Card>
                 )}
+                {u?.stats && <RecentJobs userId={u.id} stats={u.stats} />}
               </div>
             </div>
           )}
+          {tab === 'access' && manage && u && <AccessTab u={u} self={u.id === me?.id} />}
+          {tab === 'attendance' && can('hr.view') && u && <AttendanceTab u={u} />}
           {tab === 'salary' && <SalaryTab userId={id} d={d} onEdit={() => setDialog('salary')} />}
           {tab === 'advances' && (
             <Card
@@ -181,19 +222,25 @@ export default function EmployeeDetail() {
           {tab === 'documents' && <Documents userId={id} d={d} />}
           {tab === 'leave' && (
             <div className="grid gap-6 lg:grid-cols-2">
-              <Card title={`Leave in ${new Date().getFullYear()}`}>
-                <ul className="divide-y divide-slate-100 text-sm">
-                  {d.balances.map((b) => (
-                    <li key={b.leave_type.id} className="flex justify-between gap-3 py-2">
-                      <span>{b.leave_type.name}</span>
-                      <span className="tabular-nums text-slate-600">
-                        <strong className="text-slate-900">{num(b.used)}</strong>
-                        {b.quota > 0 && ` of ${num(b.quota)}`} used{b.pending > 0 && ` · ${num(b.pending)} waiting`}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </Card>
+              {can('leave.approve') && u ? (
+                <div className="lg:col-span-2">
+                  <LeaveTab u={u} />
+                </div>
+              ) : (
+                <Card title={`Leave in ${new Date().getFullYear()}`}>
+                  <ul className="divide-y divide-slate-100 text-sm">
+                    {d.balances.map((b) => (
+                      <li key={b.leave_type.id} className="flex justify-between gap-3 py-2">
+                        <span>{b.leave_type.name}</span>
+                        <span className="tabular-nums text-slate-600">
+                          <strong className="text-slate-900">{num(b.used)}</strong>
+                          {b.quota > 0 && ` of ${num(b.quota)}`} used{b.pending > 0 && ` · ${num(b.pending)} waiting`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
               <Card title="Company assets with them">
                 {d.assets.length ? (
                   <ul className="divide-y divide-slate-100 text-sm">
@@ -214,6 +261,7 @@ export default function EmployeeDetail() {
           )}
 
           {(dialog === 'personal' || dialog === 'job' || dialog === 'bank') && <DetailsDialog key={dialog} part={dialog} userId={id} profile={p} onClose={close} />}
+          {dialog === 'login' && u && <UserDialog user={u} onClose={close} />}
           {dialog === 'salary' && <SalaryEditor userId={d.user.id} name={d.user.name} profile={p} onClose={close} />}
           {dialog === 'advance' && <NewAdvance employee={{ id: d.user.id, name: d.user.name, monthly_salary: p.monthly_salary }} onClose={close} />}
           {dialog === 'exit' && <ExitDialog profile={p} name={d.user.name} m={stage} onClose={close} />}
@@ -330,7 +378,7 @@ function DetailsDialog({ part, userId, profile: p, onClose }: { part: 'personal'
       size="lg"
       onClose={onClose}
       title={{ personal: 'Personal details', job: 'Job details', bank: 'Bank & statutory' }[part]}
-      description={part === 'personal' ? 'Name, mobile and work email are part of the login: change them under Team.' : undefined}
+      description={part === 'personal' ? 'Name, mobile and work email are part of the login: change them with “Edit login & roles”.' : undefined}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
