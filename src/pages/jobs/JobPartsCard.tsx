@@ -26,6 +26,7 @@ const isOverdue = (p: JobPart) => !!p.expected_on && p.status !== 'received' && 
 
 const asForm = (p?: JobPart) => ({
   part_name: p?.part_name ?? '',
+  part_code: p?.part_code ?? '',
   status: p?.status ?? 'to_order',
   coverage: p?.coverage ?? '',
   cost: p?.cost != null ? String(p.cost / 100) : '',
@@ -54,6 +55,7 @@ function body(f: PartForm) {
   const text = (v: string) => v.trim() || null;
   return {
     part_name: f.part_name.trim(),
+    part_code: text(f.part_code),
     status: f.status,
     coverage: f.coverage || null,
     cost: f.cost.trim() === '' ? null : toMinor(f.cost),
@@ -117,6 +119,7 @@ export function JobPartsCard({ job, canManage }: { job: Job; canManage: boolean 
               <div className="min-w-0 space-y-1 text-sm">
                 <p className="flex flex-wrap items-center gap-2 font-medium text-slate-900">
                   <span className={cn(isClosedPart(p) && 'text-slate-500 line-through')}>{p.part_name}</span>
+                  {p.part_code && <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-normal text-slate-600" title="Part code">{p.part_code}</span>}
                   <Badge tone={STATUS[p.status].tone}>{STATUS[p.status].text}</Badge>
                   {p.coverage && <Badge tone={p.coverage === 'warranty' ? 'green' : 'amber'}>{COVERAGE[p.coverage]}</Badge>}
                   {isOverdue(p) && <Badge tone="red">Overdue</Badge>}
@@ -214,6 +217,9 @@ function PartDialog({ job, part, arriving, onClose }: { job: Job; part?: JobPart
         <Field label="Part name" required error={err('part_name')}>
           <Input autoFocus={!arriving} maxLength={150} value={form.part_name} onChange={set('part_name')} placeholder="e.g. PCB, fan motor, compressor 1.5 ton" invalid={!!err('part_name')} />
         </Field>
+        <Field label="Part code" error={err('part_code')} hint="Optional. The job can be found by it in Jobs search.">
+          <Input maxLength={60} value={form.part_code} onChange={set('part_code')} placeholder="e.g. LW-PCB-1200" invalid={!!err('part_code')} />
+        </Field>
         <Field label="Status" error={err('status')}>
           <Select value={form.status} onChange={set('status')} invalid={!!err('status')}>
             {Object.entries(STATUS).map(([value, s]) => <option key={value} value={value}>{s.text}</option>)}
@@ -229,7 +235,7 @@ function PartDialog({ job, part, arriving, onClose }: { job: Job; part?: JobPart
         <Field label="Cost" error={err('cost')} hint="What this part order cost.">
           <Input type="number" inputMode="decimal" min={0} step="0.01" value={form.cost} onChange={set('cost')} placeholder="0.00" invalid={!!err('cost')} />
         </Field>
-        <Field label="Quantity needed" error={err('quantity_needed')} className="sm:col-span-2">{number('quantity_needed')}</Field>
+        <Field label="Quantity needed" error={err('quantity_needed')}>{number('quantity_needed')}</Field>
         <Field label="Quantity ordered" error={err('quantity_ordered')}>{number('quantity_ordered')}</Field>
         <Field label="Quantity received" error={err('quantity_received')}>{number('quantity_received')}</Field>
         <Field label="Order date" error={err('ordered_on')}>

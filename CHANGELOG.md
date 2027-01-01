@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **Approving a salary advance pays it.** Approve (and New advance) ask Paid by (cash, UPI, bank transfer, cheque) and an optional reference; the advance is in today's expenses, daily register and day book. Record payment stays for advances approved earlier.
+- **Settings → Jobs: Voice note to leave a job pending.** Off by default. When on, the technician app asks for a voice note before a visit can be closed as Pending (not Part pending).
+- **Cash close opens on Today:** today's handovers plus older ones still to check. All and the date range still work; picking a date switches to All.
+- **Part code on Order part**, shown next to the part name. Jobs search finds a job by the part code.
 - **The office's invoice asks about arrived parts.** A new invoice for a job (and an invoice before the visit) lists the parts marked Arrived under Parts ordered and asks whether to add each one: "Add to invoice" or "No". Nothing is added by itself. An added part has its quantity; the selling price is typed in (0 for a warranty part) and the line can be changed or removed. Parts already on a visit or on another invoice of the job are left out.
 - **Tax and branch are chosen on every new invoice.** Nothing is pre-selected: Non-GST bill (now first) or GST bill, then GST exclusive or inclusive, and the branch when there is more than one. The bill can't be saved without them.
 - **Pop-up notifications in the browser.** Office staff are asked once ("Get pop-up alerts on this computer?"); after Turn on and the browser's Allow, job updates, approvals and cash show as a system pop-up even with the Servon tab in the background or closed. Clicking one opens the job, claim or approval in the tab already open. On / off and a test are in My profile; the bell has a Turn on link. Signing out stops them. Works in Chrome, Edge, Firefox and Safari; needs the backend with `/auth/web-push` (with an older one nothing is shown).
