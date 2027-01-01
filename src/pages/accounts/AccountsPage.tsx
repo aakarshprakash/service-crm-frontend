@@ -194,7 +194,8 @@ function PositionCell({ onClick, loading, label, value, valueClass, caption }: {
 }
 
 const STATUS_FILTERS: { value: string; label: string }[] = [
-  { value: '', label: 'All' },
+  { value: 'today', label: 'Today' },
+  { value: 'all', label: 'All' },
   { value: 'submitted', label: 'To check' },
   { value: 'verified', label: 'To deposit' },
   { value: 'closed', label: 'Closed' },
@@ -233,7 +234,8 @@ type Handover = CashClose & { is_latest?: boolean; latest_close_date?: string | 
 
 function Queue() {
   const navigate = useNavigate();
-  const list = useListQuery<Handover>('cash-closes', '/accounts/cash-close');
+  // Today: today's handovers and any older one still waiting to be checked.
+  const list = useListQuery<Handover>('cash-closes', '/accounts/cash-close', { status: 'today' }, (p) => ({ ...p, status: p.status === 'all' ? undefined : p.status }));
   // Checking a handover and taking its cash in is one step, right from the list.
   const [taking, setTaking] = useState<Handover | null>(null);
   const [reverting, setReverting] = useState<Handover | null>(null);
@@ -241,7 +243,9 @@ function Queue() {
   const waitingLater = (c: Handover) => !!list.data?.data.some((o) => o.technician_id === c.technician_id && o.close_date === c.latest_close_date && o.status === 'submitted');
   const { data: techs } = useStaffOptions('technician');
   const f = list.filters;
-  const status = f.status ?? '';
+  const status = f.status ?? 'today';
+  // A date range means "show me those days": drop the Today view rather than mixing the two.
+  const setDate = (name: 'from' | 'to', value: string) => list.setFilters({ [name]: value, ...(value && status === 'today' ? { status: 'all' } : {}) });
   return (
     <Card padded={false}>
       <FilterBar>
@@ -271,11 +275,11 @@ function Queue() {
         </Select>
         <label className="flex items-center gap-2 text-sm text-slate-500">
           From
-          <Input type="date" value={f.from ?? ''} max={f.to || undefined} onChange={(e) => list.setFilter('from', e.target.value)} className="sm:w-40" />
+          <Input type="date" value={f.from ?? ''} max={f.to || undefined} onChange={(e) => setDate('from', e.target.value)} className="sm:w-40" />
         </label>
         <label className="flex items-center gap-2 text-sm text-slate-500">
           To
-          <Input type="date" value={f.to ?? ''} min={f.from || undefined} onChange={(e) => list.setFilter('to', e.target.value)} className="sm:w-40" />
+          <Input type="date" value={f.to ?? ''} min={f.from || undefined} onChange={(e) => setDate('to', e.target.value)} className="sm:w-40" />
         </label>
         <label className="flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" className="rounded border-slate-300 text-brand-700" checked={f.discrepancy === '1'} onChange={(e) => list.setFilter('discrepancy', e.target.checked ? '1' : '')} />
@@ -288,8 +292,8 @@ function Queue() {
         onRowClick={(c) => navigate(`/accounts/cash-close/${c.id}`)}
         empty={
           <EmptyState
-            title={status === 'submitted' ? 'Nothing to check' : 'No handovers match'}
-            message={status === 'submitted' ? 'New handovers appear here when technicians close their day in the app.' : 'Technicians submit their daily cash from the app at the end of the day. Try clearing the filters.'}
+            title={status === 'submitted' ? 'Nothing to check' : status === 'today' ? 'Nothing handed over today' : 'No handovers match'}
+            message={status === 'submitted' || status === 'today' ? 'New handovers appear here when technicians close their day in the app.' : 'Technicians submit their daily cash from the app at the end of the day. Try clearing the filters.'}
           />
         }
         columns={[

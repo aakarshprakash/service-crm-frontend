@@ -279,9 +279,10 @@ const guides: (Guide & { pattern: string; roles?: Role[] })[] = [
     id: 'hr-salary-advances',
     pattern: '/hr/salary-advances',
     title: 'Salary advances',
-    intro: 'Salary given before payday: approve a request, record the payment, and payroll takes it back.',
+    intro: 'Salary given before payday: approving a request pays it out, and payroll takes it back.',
     points: [
       'Staff ask for an advance in the app or under My HR. Nobody but an admin can decide their own.',
+      'Approving asks how it was paid (cash, UPI, bank). It shows in the daily register and day book on the day it is approved.',
       'It is booked as an expense when paid, and the salary it comes off is booked that much lower.',
       'It has nothing to do with a technician’s cash hand-over.',
     ],

@@ -25,7 +25,7 @@ export default function SalaryAdvancesPage() {
     <>
       <PageHeader
         title="Salary advances"
-        description="Salary given before payday. It is booked as an expense when paid, and comes off the next salaries by itself."
+        description="Salary given before payday. It is paid out and booked as an expense the day it is approved, and comes off the next salaries by itself."
         actions={
           <Button icon={<HandCoins className="h-4 w-4" />} onClick={() => setAdding(true)}>
             New advance
@@ -143,7 +143,7 @@ export function AdvanceRow({ a, showName }: { a: SalaryAdvance; showName?: boole
           )}
         </div>
       )}
-      {dialog === 'approve' && <PlanDialog title={`Approve ${name}’s advance`} salary={a.monthly_salary} initial={{ amount: a.requested_amount, months: a.months }} submitLabel="Approve" note run={(body) => api.patch(`/hr/salary-advances/${a.id}`, { status: 'approved', ...body })} onClose={close} />}
+      {dialog === 'approve' && <PlanDialog title={`Approve ${name}’s advance`} salary={a.monthly_salary} initial={{ amount: a.requested_amount, months: a.months }} submitLabel="Approve and pay" note pay run={(body) => api.patch(`/hr/salary-advances/${a.id}`, { status: 'approved', ...body })} onClose={close} />}
       {dialog === 'reject' && <RejectDialog id={a.id} onClose={close} />}
       {dialog === 'pay' && <MoneyDialog title={`Pay ${money(a.amount)} to ${name}`} hint="It is added to expenses as a salary advance." submitLabel="Payment made" run={(body) => api.post(`/hr/salary-advances/${a.id}/pay`, body)} onClose={close} />}
       {dialog === 'repay' && <MoneyDialog title={`${name} paid back`} hint={`${money(a.outstanding)} is left. The amount is added to income.`} max={a.outstanding} submitLabel="Save" run={(body) => api.post(`/hr/salary-advances/${a.id}/repay`, body)} onClose={close} />}
@@ -161,8 +161,9 @@ export function NewAdvance({ employee, onClose }: { employee?: { id: number; nam
       title={employee ? `Advance for ${employee.name}` : 'New salary advance'}
       salary={employee?.monthly_salary}
       initial={{ amount: 0, months: 1 }}
-      submitLabel="Add advance"
+      submitLabel="Add and pay"
       reason
+      pay
       ready={!!userId}
       run={(body) => api.post('/hr/salary-advances', { ...body, user_id: Number(userId) })}
       onClose={onClose}
@@ -177,32 +178,34 @@ export function NewAdvance({ employee, onClose }: { employee?: { id: number; nam
   );
 }
 
-interface Plan { amount: number; months: number; recover_from: string; note?: string | null; reason?: string | null }
+interface Plan { amount: number; months: number; recover_from: string; note?: string | null; reason?: string | null; payment_method?: string; reference_no?: string | null }
 
-function PlanDialog({ title, salary, initial, submitLabel, note, reason, ready = true, run, before, onClose }: {
+function PlanDialog({ title, salary, initial, submitLabel, note, reason, pay, ready = true, run, before, onClose }: {
   title: string;
   salary?: number;
   initial: { amount: number; months: number };
   submitLabel: string;
   note?: boolean;
   reason?: boolean;
+  /** The advance is paid out today: ask how. */
+  pay?: boolean;
   ready?: boolean;
   run: (body: Plan) => Promise<unknown>;
   before?: (error: (n: string) => string | undefined) => React.ReactNode;
   onClose: () => void;
 }) {
-  const [form, setForm] = useState({ amount: initial.amount ? toMajor(initial.amount) : '', months: String(initial.months), recover_from: thisMonth(), text: '' });
+  const [form, setForm] = useState({ amount: initial.amount ? toMajor(initial.amount) : '', months: String(initial.months), recover_from: thisMonth(), text: '', payment_method: 'cash', reference_no: '' });
   const amount = toMinor(form.amount);
   const months = Math.max(1, Number(form.months) || 1);
   const monthly = Math.min(amount, Math.ceil(amount / months / 100) * 100);
-  const m = useApiMutation(() => run({ amount, months, recover_from: form.recover_from, ...(note ? { note: form.text || null } : {}), ...(reason ? { reason: form.text || null } : {}) }), { invalidate: REFRESH, toastValidation: false, onSuccess: onClose });
+  const m = useApiMutation(() => run({ amount, months, recover_from: form.recover_from, ...(note ? { note: form.text || null } : {}), ...(reason ? { reason: form.text || null } : {}), ...(pay ? { payment_method: form.payment_method, reference_no: form.reference_no || null } : {}) }), { invalidate: REFRESH, toastValidation: false, onSuccess: onClose });
   const e = (n: string) => fieldError(m.error, n);
   return (
     <Modal
       open
       onClose={onClose}
       title={title}
-      description={salary ? `Monthly salary ${money(salary)}` : undefined}
+      description={[salary ? `Monthly salary ${money(salary)}.` : '', pay ? 'It is paid out today and shows in today’s expenses.' : ''].filter(Boolean).join(' ') || undefined}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -236,6 +239,21 @@ function PlanDialog({ title, salary, initial, submitLabel, note, reason, ready =
             <strong className="tabular-nums">{money(monthly)}</strong> comes off each salary.
             {!!salary && monthly > salary / 2 && <span className="block text-xs text-amber-800">That is more than half of their salary.</span>}
           </div>
+        )}
+        {pay && (
+          <>
+            <Field label="Paid by" error={e('payment_method')}>
+              <Select value={form.payment_method} onChange={(ev) => setForm({ ...form, payment_method: ev.target.value })}>
+                <option value="cash">Cash</option>
+                <option value="upi">UPI</option>
+                <option value="bank_transfer">Bank transfer</option>
+                <option value="cheque">Cheque</option>
+              </Select>
+            </Field>
+            <Field label="Reference number" hint="Optional" error={e('reference_no')}>
+              <Input value={form.reference_no} maxLength={100} onChange={(ev) => setForm({ ...form, reference_no: ev.target.value })} />
+            </Field>
+          </>
         )}
         {(note || reason) && (
           <Field label={note ? 'Note to the employee' : 'What it is for'} className="sm:col-span-2" error={e('note') ?? e('reason')}>

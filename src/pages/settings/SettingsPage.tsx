@@ -59,7 +59,7 @@ interface SettingsData {
     auto_assign_on_duty_only: boolean;
     attendance: AttendanceSettings;
     jobs?: {
-      require_signature: boolean; require_punch_in?: boolean; age_warning?: number; age_old?: number; age_critical?: number;
+      require_signature: boolean; require_voice_on_pending?: boolean; require_punch_in?: boolean; age_warning?: number; age_old?: number; age_critical?: number;
       resume_needs_approval?: boolean; auto_close_visits_at?: string | null; tech_hide_closed_after_days?: number;
       tech_keep_until_feedback?: boolean; manual_status?: boolean; approvals_alert?: boolean;
       blink_unassigned?: boolean; pre_invoice?: boolean; prefill_parts?: boolean;
@@ -806,6 +806,12 @@ function Preferences({ data }: { data: SettingsData }) {
           desc="The technician takes the customer’s signature in the app before closing the visit. It is printed on the invoice."
           checked={!!s.jobs?.require_signature}
           onChange={(v) => setS({ ...s, jobs: { ...s.jobs, require_signature: v } })}
+        />
+        <SettingRow
+          title="Voice note to leave a job pending"
+          desc="When the technician marks a visit Pending, the app asks for a voice note saying why before the visit can be closed. Part pending is not affected."
+          checked={!!s.jobs?.require_voice_on_pending}
+          onChange={(v) => setS({ ...s, jobs: { require_signature: !!s.jobs?.require_signature, ...s.jobs, require_voice_on_pending: v } })}
         />
         <div className="flex items-start justify-between gap-6 py-4">
           <div>
