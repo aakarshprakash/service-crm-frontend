@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
+import { api, type Envelope } from '@/lib/api';
 import { useLookups } from '@/lib/hooks';
 import { monthStart, today } from '@/lib/format';
 import { FilterBar, Input, Select } from '@/components/ui';
@@ -13,18 +16,23 @@ function shiftMonth(back: number): { from: string; to: string } {
   return { from: `${d.getFullYear()}-${mm}-01`, to: `${d.getFullYear()}-${mm}-${last}` };
 }
 
-function financialYear(): { from: string; to: string } {
-  const [y, m] = today().split('-').map(Number) as [number, number];
-  const start = m >= 4 ? y : y - 1; // Indian financial year: April – March
-  return { from: `${start}-04-01`, to: today() };
+export interface BookYear { label: string; from: string; to: string; current: boolean }
+export interface BookOpening { date: string; cash: number; bank: number }
+export interface BookYears { start_month: number; years: BookYear[]; openings: BookOpening[] }
+
+/** The company's financial years (newest first), the month they start in, and the opening balances of its books. */
+export function useBookYears() {
+  return useQuery({ queryKey: ['books', 'years'], queryFn: () => api.get<Envelope<BookYears>>('/books/years').then((r) => r.data), staleTime: 5 * 60_000 });
 }
+
+/** The dates a financial year covers; the current one runs up to today. */
+const yearRange = (y: BookYear) => ({ from: y.from, to: y.current ? today() : y.to });
 
 const PRESETS: Record<string, () => { from: string; to: string }> = {
   today: () => ({ from: today(), to: today() }),
   month: () => ({ from: monthStart(), to: today() }),
   'last-month': () => shiftMonth(1),
   quarter: () => ({ from: shiftMonth(2).from, to: today() }),
-  fy: financialYear,
 };
 
 /** Period (and branch) kept in the URL so a filtered view can be bookmarked or shared. */
@@ -37,24 +45,43 @@ export function usePeriod(defaultPreset: keyof typeof PRESETS = 'month') {
     Object.entries(next).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)));
     setParams(p, { replace: true });
   };
-  const preset = Object.entries(PRESETS).find(([, fn]) => {
-    const r = fn();
-    return r.from === period.from && r.to === period.to;
-  })?.[0] ?? 'custom';
-  return { period, set, preset, params };
+  return { period, set, params };
 }
 
 export function PeriodFilter({ state, branches = true, children }: { state: ReturnType<typeof usePeriod>; branches?: boolean; children?: React.ReactNode }) {
   const { data: lookups } = useLookups();
-  const { period, set, preset } = state;
+  const years = useBookYears().data?.years ?? [];
+  const { period, set } = state;
+  const ranges: Record<string, { from: string; to: string }> = Object.fromEntries([
+    ...Object.entries(PRESETS).map(([k, fn]) => [k, fn()] as const),
+    ...years.map((y) => [`fy-${y.label}`, yearRange(y)] as const),
+  ]);
+  // Early in a year, "Today", "This month" and the year can be the same dates: keep showing the one that was chosen.
+  const [picked, setPicked] = useState('');
+  const matches = Object.keys(ranges).filter((k) => ranges[k]!.from === period.from && ranges[k]!.to === period.to);
+  const preset = matches.includes(picked) ? picked : (matches[0] ?? 'custom');
+  const pick = (key: string) => {
+    if (!ranges[key]) return;
+    setPicked(key);
+    set(ranges[key]);
+  };
   return (
     <FilterBar>
-      <Select value={preset} onChange={(e) => e.target.value !== 'custom' && set(PRESETS[e.target.value]!())} className="sm:w-44" aria-label="Period">
+      <Select value={preset} onChange={(e) => pick(e.target.value)} className="sm:w-52" aria-label="Period">
         <option value="today">Today</option>
         <option value="month">This month</option>
         <option value="last-month">Last month</option>
         <option value="quarter">Last 3 months</option>
-        <option value="fy">This financial year</option>
+        {years.length > 0 && (
+          <optgroup label="Financial year">
+            {years.map((y) => (
+              <option key={y.label} value={`fy-${y.label}`}>
+                {y.label}
+                {y.current ? ' (this year)' : ''}
+              </option>
+            ))}
+          </optgroup>
+        )}
         <option value="custom" disabled>
           Custom
         </option>

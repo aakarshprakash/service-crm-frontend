@@ -101,7 +101,7 @@ export default function LedgerPage() {
             {manage && (
               <>
                 <Button variant="secondary" icon={<Settings2 className="h-4 w-4" />} onClick={() => setDialog('opening')}>
-                  Opening balances
+                  Financial year
                 </Button>
                 <Button variant="secondary" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={() => setDialog('transfer')}>
                   Cash ↔ bank

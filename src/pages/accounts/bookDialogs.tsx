@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { api, type Envelope } from '@/lib/api';
+import { api } from '@/lib/api';
 import { fieldError, useApiMutation } from '@/lib/hooks';
-import { toMajor, toMinor, today } from '@/lib/format';
-import { Button, Field, Input, Modal, Select, Textarea } from '@/components/ui';
+import { date, money, toMajor, toMinor, today } from '@/lib/format';
+import { Button, ConfirmDialog, Field, Input, Modal, QueryState, Select, Textarea } from '@/components/ui';
+import { useBookYears, type BookOpening } from '@/components/period';
 
 /** Cash paid into the bank, or drawn from it: moves money between the cash and bank accounts, not income or expense. */
 export function TransferDialog({ onClose, defaultDate }: { onClose: () => void; defaultDate?: string }) {
@@ -54,28 +54,90 @@ export function TransferDialog({ onClose, defaultDate }: { onClose: () => void; 
   );
 }
 
-interface OpeningSettings {
-  date: string | null;
-  cash: number;
-  bank: number;
-}
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-/** What the business had in cash and in the bank on the day it started keeping its books in Servon. */
+/** When the financial year starts, and what the business had in cash and bank when its books started. */
 export function OpeningDialog({ onClose }: { onClose: () => void }) {
-  const q = useQuery({
-    queryKey: ['books', 'ledger', 'opening'],
-    queryFn: () => api.get<Envelope<{ opening_settings: OpeningSettings }>>('/books/ledger', { book: 'cash', from: today(), to: today() }).then((r) => r.data.opening_settings),
-  });
+  const q = useBookYears();
   return (
-    <Modal open onClose={onClose} title="Opening balances" description="What you had in cash and in the bank on the day you start keeping books in Servon. Everything after that date is added automatically.">
-      {q.data ? <OpeningForm initial={q.data} onClose={onClose} /> : <p className="py-6 text-center text-sm text-slate-500">Loading…</p>}
+    <Modal open onClose={onClose} title="Financial year & opening balances" description="Choose when your year starts. Past years always stay: pick them from the period list on the Ledger and Profit & loss pages.">
+      <QueryState loading={q.isLoading} error={q.error} onRetry={q.refetch}>
+        {q.data && (
+          <div className="space-y-5">
+            <YearStart month={q.data.start_month} />
+            <Openings openings={q.data.openings} yearStart={q.data.years[0]?.from ?? today()} onClose={onClose} />
+          </div>
+        )}
+      </QueryState>
     </Modal>
   );
 }
 
-function OpeningForm({ initial, onClose }: { initial: OpeningSettings; onClose: () => void }) {
-  const [form, setForm] = useState({ date: initial.date ?? today().slice(0, 8) + '01', cash: toMajor(initial.cash) || '0', bank: toMajor(initial.bank) || '0' });
-  const m = useApiMutation(() => api.put('/books/opening', { date: form.date, cash: toMinor(form.cash), bank: toMinor(form.bank) }), { invalidate: [['books']], toastValidation: false, onSuccess: onClose });
+function YearStart({ month }: { month: number }) {
+  const m = useApiMutation((start_month: number) => api.put('/books/years', { start_month }), { invalidate: [['books']] });
+  return (
+    <Field label="Financial year" hint="Each new year, income and expenses start from zero. Cash, bank and what customers owe carry forward on their own.">
+      <Select value={m.isPending ? m.variables : month} disabled={m.isPending} onChange={(ev) => m.mutate(Number(ev.target.value))}>
+        {MONTHS.map((name, i) => (
+          <option key={name} value={i + 1}>
+            {name} to {MONTHS[(i + 11) % 12]}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
+function Openings({ openings, yearStart, onClose }: { openings: BookOpening[]; yearStart: string; onClose: () => void }) {
+  const current = openings[openings.length - 1];
+  const earlier = openings.slice(0, -1);
+  const [startNew, setStartNew] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const undo = useApiMutation(() => api.delete('/books/opening'), { invalidate: [['books']], onSuccess: onClose });
+  return (
+    <section className="space-y-4 border-t border-slate-100 pt-4">
+      <h3 className="text-sm font-semibold text-slate-900">Opening balances</h3>
+      {earlier.length > 0 && (
+        <div className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
+          <p className="font-medium text-slate-700">Earlier books, still kept</p>
+          <ul className="mt-1 space-y-0.5">
+            {earlier.map((o) => (
+              <li key={o.date}>
+                From {date(o.date)}: cash {money(o.cash)}, bank {money(o.bank)}
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setUndoing(true)} className="mt-2 font-medium text-brand-700 hover:underline">
+            Undo the new books from {date(current!.date)}
+          </button>
+        </div>
+      )}
+      {current && (
+        <Field label="What do you want to do?">
+          <Select value={startNew ? 'new' : 'correct'} onChange={(ev) => setStartNew(ev.target.value === 'new')}>
+            <option value="correct">Correct the balances from {date(current.date)}</option>
+            <option value="new">Start new books from a later date</option>
+          </Select>
+        </Field>
+      )}
+      {startNew && <p className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900">Cash and bank will start from the figures you type, not from what the earlier books closed at. A new financial year does not need this.</p>}
+      <OpeningForm key={startNew ? 'new' : 'correct'} initial={startNew || !current ? { date: yearStart, cash: 0, bank: 0 } : current} startNew={startNew} onClose={onClose} />
+      <ConfirmDialog
+        open={undoing}
+        onClose={() => setUndoing(false)}
+        title="Undo the new books?"
+        message="Cash and bank will carry on from the earlier books again. No bill, payment or expense is changed."
+        confirmLabel="Undo new books"
+        loading={undo.isPending}
+        onConfirm={() => undo.mutate(undefined)}
+      />
+    </section>
+  );
+}
+
+function OpeningForm({ initial, startNew, onClose }: { initial: BookOpening; startNew: boolean; onClose: () => void }) {
+  const [form, setForm] = useState({ date: initial.date, cash: toMajor(initial.cash) || '0', bank: toMajor(initial.bank) || '0' });
+  const m = useApiMutation(() => api.put('/books/opening', { date: form.date, cash: toMinor(form.cash), bank: toMinor(form.bank), start_new: startNew }), { invalidate: [['books']], toastValidation: false, onSuccess: onClose });
   const e = (n: string) => fieldError(m.error, n);
   return (
     <div className="space-y-4">
@@ -95,7 +157,7 @@ function OpeningForm({ initial, onClose }: { initial: OpeningSettings; onClose: 
           Cancel
         </Button>
         <Button loading={m.isPending} onClick={() => m.mutate(undefined)}>
-          Save
+          {startNew ? 'Start new books' : 'Save'}
         </Button>
       </div>
     </div>
