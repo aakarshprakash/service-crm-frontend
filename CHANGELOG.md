@@ -25,6 +25,7 @@
 - Settings → Technician app: "Keep completed jobs until feedback is taken" and "Leave in the technician app".
 
 ### Changed
+- **Cash from technicians: "Still with technicians" matches the Accounts summary.** The total is now less what the office owes technicians who spent their own money. Each technician's own amount and the "Office owes" line are unchanged.
 - **First office day close:** before the morning's cash is entered, "The office should have" says what to fill in and shows what came in and went out today, instead of a bare dash.
 - **HR is now Workforce** in the menu and across the app; "My HR" is "My attendance & pay". Addresses (`/hr/...`) are unchanged.
 - A unit marked in warranty no longer needs a purchase date in the office forms.

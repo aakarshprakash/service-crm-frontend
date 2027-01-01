@@ -113,7 +113,8 @@ export default function AccountsPage() {
 /** What an accountant opens this page to find out, each a shortcut to the list that answers it. */
 function Position({ data, loading, claims, onGo }: { data: Overview | undefined; loading: boolean; claims: { count: number; amount: number } | null; onGo: (params: Record<string, string>) => void }) {
   const holders = data?.technicians.filter((t) => t.cash_in_hand > 0) ?? [];
-  const total = holders.reduce((a, t) => a + t.cash_in_hand, 0);
+  // Less what the office owes technicians who spent their own money, as "With technicians" on the Accounts summary.
+  const total = data?.technicians.reduce((a, t) => a + t.cash_in_hand, 0) ?? 0;
   const overdue = data?.technicians.filter(isOverdue) ?? [];
   const pending = data?.pending_verification ?? 0;
 
@@ -132,7 +133,7 @@ function Position({ data, loading, claims, onGo }: { data: Overview | undefined;
         label="Still with technicians"
         value={money(total)}
         valueClass="text-navy-900"
-        caption={holders.length === 0 ? 'All handed over' : `${holders.length} of ${data?.technicians.length ?? 0} technicians`}
+        caption={holders.length === 0 ? (total < 0 ? 'Office owes technicians' : 'All handed over') : `${holders.length} of ${data?.technicians.length ?? 0} technicians`}
       />
       <PositionCell
         onClick={() => onGo({ status: 'submitted' })}
